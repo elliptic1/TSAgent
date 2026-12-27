@@ -544,6 +544,16 @@ const migrationEntries = [
     "RunningNativeSubagentIndex",
     () => import("./Migrations/187_RunningNativeSubagentIndex.ts"),
   ],
+  [
+    191,
+    "RefreshMultilineInlineCodeSearchText",
+    () => import("./Migrations/188_RefreshMultilineInlineCodeSearchText.ts"),
+  ],
+  [
+    192,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/189_SharedSessionSubagentIndexes.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -552,7 +562,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 66, 68, 70, 72, 75, 76, 84, 85, 88, 89, 91, 95, 97, 98, 102, 133, 136, 137, 142, 152, 156,
-  164, 166, 168, 171, 184, 187, 188, 189,
+  164, 166, 168, 171, 184, 187, 188, 189, 191,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
