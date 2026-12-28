@@ -75,6 +75,7 @@ function harness(
       Layer.mergeAll(
         Layer.succeed(EnvironmentLinks.EnvironmentLinks, {
           upsert: unused,
+          listDeliveryPreferences: unused,
           listDeliveryUsersForEnvironment: () =>
             Effect.succeed([
               {
