@@ -4634,6 +4634,7 @@ export default function ChatView(props: ChatViewProps) {
                                   composerActiveRun?.rootNodeId != null &&
                                   composerActiveRun.status !== "preparing"
                                 }
+                                embedded={embedded}
                                 onPromptEdit={prepareWorktreeOnEdit}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
