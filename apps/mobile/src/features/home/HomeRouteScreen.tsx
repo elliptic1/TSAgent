@@ -23,6 +23,7 @@ import { readNewThreadProject } from "../../state/new-thread-project";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { searchThreadShellsAtom, useThreadListOnScreen } from "../../state/threads";
 import { listedThreadShellsAtom } from "../../state/assistant-thread";
+import { useOpenAssistantOnLaunch } from "../assistant/useAssistantAction";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
 import { useWorkspaceState } from "../../state/workspace";
 import {
@@ -65,6 +66,7 @@ export function HomeRouteScreen() {
   const projects = useProjects();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
+  useOpenAssistantOnLaunch(visible);
   // Split views keep the thread open beside the list, so nothing marks the end of reading it.
   const listAlone = visible && !layout.usesSplitView;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the store for its rating sheet when a finished thread closes, and drops the ask if the list is covered first
