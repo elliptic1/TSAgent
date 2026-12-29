@@ -36,13 +36,16 @@
     "T3-Head-Moved-At",
     "T3-Captured-At",
     "T3-INSIGHT-",
-    "\"T3 Code · \"",
+    "T3 Code · ",
     "[\"You\", \"T3\"",
     "T3: { ...t3, workflow }",
     "} = T3;",
     "Hermes bytecode",
     "Hermes heap",
-    "Hermes lacks"
+    "Hermes lacks",
+    "T3 Code \\u00B7 ",
+    "atched in T3 Code",
+    "T3 patch:"
   ],
   "after": [["[\"You\", \"T3\"]", "[\"You\", \"T3\", \"{short}\"]"]],
   "forbidden": ["\\bT3\\b(?!\\.[A-Za-z])", "\\bHermes\\b"],
