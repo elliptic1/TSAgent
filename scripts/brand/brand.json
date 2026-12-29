@@ -45,7 +45,8 @@
     "Hermes lacks",
     "T3 Code \\u00B7 ",
     "atched in T3 Code",
-    "T3 patch:"
+    "T3 patch:",
+    "T3${name}Stream"
   ],
   "after": [["[\"You\", \"T3\"]", "[\"You\", \"T3\", \"{short}\"]"]],
   "forbidden": ["\\bT3\\b(?!\\.[A-Za-z])", "\\bHermes\\b"],

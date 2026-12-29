@@ -251,7 +251,7 @@ function selftest(): void {
     "T3CODE_HOME ~/.t3 t3.codes com.t3tools.t3code T3Wordmark HermesInternal hermes acp";
   NodeAssert.equal(rebrand(untouched), untouched);
   // Saved values and scripting names keep working; the transcript speaker also accepts the new name.
-  const identifiers = 'T3.workflow("x") T3-Mode-Limit "T3 Code · " Hermes bytecode';
+  const identifiers = 'T3.workflow("x") T3-Mode-Limit "T3 Code · " T3${name}Stream Hermes bytecode';
   NodeAssert.equal(rebrand(identifiers), identifiers);
   NodeAssert.equal(
     rebrand('Schema.Literals(["You", "T3"]) onTranscript("T3", text)'),
