@@ -24,6 +24,10 @@ class ThreadSnapshotTest {
         assertEquals(ThreadStatus.NeedsYou, shellThreadStatus(shell))
         shell.put("pendingRuntimeRequest", JSONObject.NULL)
         assertEquals(ThreadStatus.Working, shellThreadStatus(shell))
+        shell.put("pendingRuntimeRequestId", "pending")
+        assertEquals(ThreadStatus.NeedsYou, shellThreadStatus(shell))
+        shell.put("pendingRuntimeRequestId", JSONObject.NULL)
+        assertEquals(ThreadStatus.Working, shellThreadStatus(shell))
     }
 
     @Test

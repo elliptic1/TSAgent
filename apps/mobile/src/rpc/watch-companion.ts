@@ -213,6 +213,8 @@ const requestCommand = createRuntimeCommand(connectionAtomRuntime, {
               projectId: `${entry.target.environmentId}:${thread.projectId}`,
               updatedAt: thread.updatedAt,
               archivedAt: thread.archivedAt,
+              settledOverride: thread.settledOverride,
+              providerInstanceId: thread.providerInstanceId,
               status: thread.status,
               activeRunId: thread.activeRunId,
               pendingRuntimeRequestId: thread.pendingRuntimeRequest !== null ? "pending" : null,

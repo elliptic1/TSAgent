@@ -195,7 +195,7 @@ conversation continues when you lock the screen or switch apps. Tap the voice
 notification to return to T3 Code and end the conversation. For a local voice server,
 use an address reachable from the phone; `localhost` refers to the phone itself.
 
-On Wear OS, open T3 Code on your paired watch and tap **Talk**. The watch uses its
+On Wear OS, open T3 Code on your paired watch and tap **Talk to T3**. The watch uses its
 microphone and speaker; your phone carries the live connection and uses its saved
 server pairing. You do not need to pair the watch with the server separately.
 Recent conversation history and saved instructions come from the same environment
@@ -205,6 +205,12 @@ and sync when you retry. Keep T3 Code and Tailscale available on the phone for r
 access to your Mac. When voice is enabled, Android keeps the connection runtime
 available in the background and shows a connection notification on the phone.
 Disable voice to stop that background connection.
+
+If you use a Hermes agent, keep a thread named **Hermes** and it appears at the top of the
+watch app. Opening it starts listening right away, sends what you say, and reads the reply
+aloud. You can turn reading off in the chat. The watch also lists **Hermes** as its own app,
+so you can put it on a watch face or assign it to a button. Answer its approval requests on
+your phone or computer.
 
 ## Read replies aloud
 

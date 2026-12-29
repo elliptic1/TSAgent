@@ -177,6 +177,7 @@ class T3Api(
                         lastActivityAt = t.str("updatedAt") ?: "",
                         // Servers that predate settling omit the field.
                         settled = t.str("settledOverride") == "settled",
+                        agent = t.str("providerInstanceId") ?: "",
                     )
                 )
             }
@@ -196,10 +197,10 @@ class T3Api(
         parseThreadSnapshot(snapshot, history)
     }
 
-    suspend fun send(threadId: String, text: String, settings: TurnSettings) {
+    suspend fun send(threadId: String, text: String, settings: TurnSettings, busy: Boolean = false) {
         if (phoneContext != null) {
             requestPhone(phoneContext, JSONObject().put("operation", "send").put("environmentId", environmentFor(threadId))
-                .put("threadId", threadId).put("text", text).put("busy", false))
+                .put("threadId", threadId).put("text", text).put("busy", busy))
             return
         }
         val commandId = UUID.randomUUID().toString()

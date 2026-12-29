@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,6 +83,12 @@ import java.net.URLEncoder
 internal const val EXTRA_THREAD_ID = "threadId"
 internal const val EXTRA_ENVIRONMENT_ID = "environmentId"
 
+/** The second launcher entry, so a watch face shortcut or hardware button can open Hermes. */
+private const val HERMES_ALIAS = "com.t3tools.t3code.wear.HermesActivity"
+private const val EXTRA_HERMES_OPENED = "hermesOpened"
+private const val KEY_READ_ALOUD = "readAloud"
+private const val REPLY_WAIT_MS = 5 * 60_000L
+
 internal const val PREFS = "t3wear"
 private const val KEY_BASE = "baseUrl"
 private const val KEY_TOKEN = "token"
@@ -96,7 +103,9 @@ class MainActivity : ComponentActivity() {
         pairingLink = intent.dataString
         setContent {
             T3Theme {
-                WearApp(getSharedPreferences(PREFS, Context.MODE_PRIVATE), pairingLink, intent.getStringExtra(EXTRA_THREAD_ID))
+                WearApp(getSharedPreferences(PREFS, Context.MODE_PRIVATE), pairingLink, intent.getStringExtra(EXTRA_THREAD_ID),
+                    openHermes = intent.component?.className == HERMES_ALIAS && !intent.hasExtra(EXTRA_HERMES_OPENED),
+                    onHermesOpened = { intent.putExtra(EXTRA_HERMES_OPENED, true) })
             }
         }
     }
@@ -110,7 +119,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WearApp(prefs: SharedPreferences, pairingLink: String?, openThreadId: String?) {
+private fun WearApp(
+    prefs: SharedPreferences,
+    pairingLink: String?,
+    openThreadId: String?,
+    openHermes: Boolean,
+    onHermesOpened: () -> Unit,
+) {
     var baseUrl by rememberSaveable { mutableStateOf(prefs.getString(KEY_BASE, null)) }
     var token by rememberSaveable { mutableStateOf(prefs.getString(KEY_TOKEN, null)) }
     var label by rememberSaveable { mutableStateOf(prefs.getString(KEY_LABEL, null)) }
@@ -156,6 +171,14 @@ private fun WearApp(prefs: SharedPreferences, pairingLink: String?, openThreadId
                 LaunchedEffect(openThreadId) {
                     if (openThreadId != null) nav.navigate("thread/${URLEncoder.encode(openThreadId, "UTF-8")}")
                 }
+                // A fresh entry each time, so every press of the shortcut starts listening again.
+                val showHermes = { nav.navigate("hermes") { popUpTo("sessions") } }
+                LaunchedEffect(openHermes) {
+                    if (openHermes) {
+                        onHermesOpened()
+                        showHermes()
+                    }
+                }
                 SwipeDismissableNavHost(navController = nav, startDestination = "sessions") {
                     composable("sessions") {
                         SessionsScreen(
@@ -167,6 +190,7 @@ private fun WearApp(prefs: SharedPreferences, pairingLink: String?, openThreadId
                                     launchSingleTop = true
                                 }
                             },
+                            onHermes = showHermes,
                             onVoice = {
                                 nav.navigate("voice") { launchSingleTop = true }
                             },
@@ -178,6 +202,13 @@ private fun WearApp(prefs: SharedPreferences, pairingLink: String?, openThreadId
                             api = api,
                             threadId = id,
                             initialTitle = openingThread?.takeIf { it.id == id }?.title.orEmpty(),
+                            onExpired = { signOut("Open T3 Code on your phone to refresh the connection") },
+                        )
+                    }
+                    composable("hermes") {
+                        HermesScreen(
+                            api = api,
+                            prefs = prefs,
                             onExpired = { signOut("Open T3 Code on your phone to refresh the connection") },
                         )
                     }
@@ -317,6 +348,7 @@ private fun SessionsScreen(
     api: T3Api,
     label: String,
     onOpen: (ThreadRow) -> Unit,
+    onHermes: () -> Unit,
     onVoice: () -> Unit,
 ) {
     var rows by remember { mutableStateOf<List<ThreadRow>?>(null) }
@@ -339,7 +371,8 @@ private fun SessionsScreen(
 
     PollWhileResumed(keys = listOf(refreshKey), interval = { 10000L }, load = load)
 
-    val (settled, active) = remember(rows) { rows.orEmpty().partition { it.tucked } }
+    val hermes = remember(rows) { hermesThread(rows.orEmpty()) }
+    val (settled, active) = remember(rows) { rows.orEmpty().filter { it.id != hermes?.id }.partition { it.tucked } }
     ScreenScaffold(scrollState = listState, timeText = { Text(label) }) { padding ->
         WatchLazyColumn(contentPadding = padding, state = listState) {
             val r = rows
@@ -353,15 +386,30 @@ private fun SessionsScreen(
                     }
                 }
                 else -> {
-                    item(key = "voice-cta", contentType = "control") {
+                    if (hermes != null) item(key = "hermes-cta", contentType = "control") {
                         Button(
-                            onClick = onVoice,
+                            onClick = onHermes,
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
+                                secondaryContentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
-                        ) { Text("\uD83C\uDFA4 Talk") }
+                            label = { Text("\uD83C\uDFA4 Hermes") },
+                            secondaryLabel = when (hermes.status) {
+                                ThreadStatus.NeedsYou -> { { Text("Needs you") } }
+                                ThreadStatus.Working -> { { Text("Working") } }
+                                ThreadStatus.Failed -> { { Text("Failed") } }
+                                ThreadStatus.Idle -> null
+                            },
+                        )
+                    }
+                    item(key = "voice-cta", contentType = "control") {
+                        FilledTonalButton(
+                            onClick = onVoice,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = activeColors(),
+                        ) { Text("Talk to T3") }
                     }
                     if (active.isEmpty()) item(key = "empty-active") {
                         Text(
@@ -385,9 +433,6 @@ private fun SessionsScreen(
                         if (showSettled) items(settled, key = { "thread:${it.id}" }, contentType = { "session" }) { row ->
                             SessionButton(row) { onOpen(row) }
                         }
-                        if (showSettled) items(settled, key = { "thread:${it.id}" }, contentType = { "session" }) { row ->
-                            SessionButton(row) { onOpen(row) }
-                        }
                     }
                     item(key = "refresh", contentType = "control") {
                         CompactButton(
@@ -396,28 +441,55 @@ private fun SessionsScreen(
                             colors = activeColors(),
                         ) { Text("Refresh") }
                     }
-                    item(key = "refresh", contentType = "control") {
-                        CompactButton(
-                            onClick = { refreshKey++ },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = activeColors(),
-                        ) { Text("Refresh") }
-                    }
-
                 }
             }
         }
     }
 }
 
+/** Opens the Hermes chat ready to dictate, whichever thread currently holds it. */
+@Composable
+private fun HermesScreen(api: T3Api, prefs: SharedPreferences, onExpired: () -> Unit) {
+    var threadId by rememberSaveable { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val id = threadId
+    if (id != null) {
+        ThreadScreen(api, id, initialTitle = "Hermes", onExpired = onExpired, handsFreePrefs = prefs)
+        return
+    }
+    PollWhileResumed(keys = listOf("hermes"), interval = { 5000L }, load = {
+        try {
+            threadId = hermesThread(api.threads())?.id
+            message = "No Hermes chat yet. Start one in T3 Code on your phone."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            message = e.message ?: "Could not reach Hermes"
+        }
+    })
+    Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        message?.let { Text(it, textAlign = TextAlign.Center) } ?: CircularProgressIndicator(modifier = Modifier.size(28.dp))
+    }
+}
+
+/** With [handsFreePrefs], the thread opens listening, sends what it hears and reads the reply aloud. */
 @Composable
 private fun ThreadScreen(
     api: T3Api,
     threadId: String,
     initialTitle: String,
     onExpired: () -> Unit,
+    handsFreePrefs: SharedPreferences? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var readAloud by remember { mutableStateOf(handsFreePrefs?.getBoolean(KEY_READ_ALOUD, true) == true) }
+    var listenOnOpen by rememberSaveable { mutableStateOf(handsFreePrefs != null) }
+    var sendWhenReady by rememberSaveable { mutableStateOf(false) }
+    var awaitingReply by remember { mutableStateOf(false) }
+    var lastSpokenKey by remember { mutableStateOf<String?>(null) }
+    val speaker = remember { if (handsFreePrefs != null) ReplySpeaker(context.applicationContext) else null }
+    DisposableEffect(speaker) { onDispose { speaker?.close() } }
     var title by rememberSaveable(threadId) { mutableStateOf(initialTitle) }
     var items by remember { mutableStateOf<List<ChatItem>>(emptyList()) }
     var status by remember { mutableStateOf(ThreadStatus.Idle) }
@@ -467,8 +539,13 @@ private fun ThreadScreen(
         error = null
         scope.launch {
             try {
-                api.send(threadId, text, s)
+                val previousReply = latestReply(items)?.key
+                api.send(threadId, text, s, busy = status == ThreadStatus.Working)
                 draft = null; status = ThreadStatus.Working
+                if (speaker != null) {
+                    lastSpokenKey = previousReply
+                    awaitingReply = true
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -486,7 +563,41 @@ private fun ThreadScreen(
     }
 
     val textInput = rememberTextInput("Message") { t -> draft = t }
-    val voiceInput = rememberVoiceInput { t -> draft = t }
+    val voiceInput = rememberVoiceInput { t ->
+        draft = t
+        sendWhenReady = handsFreePrefs != null
+    }
+    val listen = {
+        speaker?.stop()
+        voiceInput.launch()
+    }
+
+    LaunchedEffect(Unit) {
+        if (listenOnOpen) {
+            listenOnOpen = false
+            listen()
+        }
+    }
+    // Dictation can finish before the thread has loaded; a failed send leaves the draft to retry.
+    LaunchedEffect(sendWhenReady, settings != null) {
+        if (!sendWhenReady || settings == null) return@LaunchedEffect
+        sendWhenReady = false
+        draft?.let { send(it) }
+    }
+    LaunchedEffect(awaitingReply, status, items) {
+        val reply = latestReply(items)
+        if (!awaitingReply || status == ThreadStatus.Working || reply == null || reply.key == lastSpokenKey) return@LaunchedEffect
+        awaitingReply = false
+        if (readAloud) speaker?.speak(reply.text)
+    }
+    // A sleeping watch stops polling, so stay awake for the reply, but never indefinitely.
+    LaunchedEffect(awaitingReply) {
+        if (awaitingReply) {
+            delay(REPLY_WAIT_MS)
+            awaitingReply = false
+        }
+    }
+    KeepScreenOn(awaitingReply || speaker?.speaking == true)
 
     when {
         textInput.open -> TextEntrySheet(textInput)
@@ -559,6 +670,14 @@ private fun ThreadScreen(
                     )
                 }
             }
+            if (status == ThreadStatus.NeedsYou) item {
+                Text(
+                    "Waiting for your answer. Open this chat on your phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    textAlign = TextAlign.Center,
+                )
+            }
             error?.let { e ->
                 item { Text(e, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
@@ -582,9 +701,30 @@ private fun ThreadScreen(
                 else -> {
                     item {
                         Row(modifier = Modifier.fillMaxWidth()) {
-                            Button(onClick = { voiceInput.launch() }, modifier = Modifier.weight(1f)) { Text("\uD83C\uDFA4 Talk") }
+                            Button(onClick = listen, modifier = Modifier.weight(1f)) { Text("\uD83C\uDFA4 Talk") }
                             Spacer(Modifier.size(8.dp))
                             FilledTonalButton(onClick = { textInput.launch() }, modifier = Modifier.weight(1f), colors = activeColors()) { Text("\u2328 Type") }
+                        }
+                    }
+                    if (speaker != null) item {
+                        CompactButton(
+                            onClick = {
+                                if (speaker.speaking) speaker.stop()
+                                else {
+                                    readAloud = !readAloud
+                                    handsFreePrefs?.edit()?.putBoolean(KEY_READ_ALOUD, readAloud)?.apply()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = settledColors(),
+                        ) {
+                            Text(
+                                when {
+                                    speaker.speaking -> "Stop reading"
+                                    readAloud -> "Reading replies: on"
+                                    else -> "Reading replies: off"
+                                },
+                            )
                         }
                     }
                 }
@@ -628,13 +768,7 @@ private fun VoiceScreen(
     }
 
 
-    DisposableEffect(session) {
-        val window = (context as? Activity)?.window
-        val keepAwake = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        val alreadyAwake = window?.attributes?.flags?.and(keepAwake) != 0
-        if (session != null) window?.addFlags(keepAwake)
-        onDispose { if (!alreadyAwake) window?.clearFlags(keepAwake) }
-    }
+    KeepScreenOn(session != null)
 
     DisposableEffect(Unit) {
         onDispose { session?.close() }
@@ -848,6 +982,16 @@ private fun MessageBubble(message: ChatMessage) {
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         )
+    }
+}
+
+@Composable
+private fun KeepScreenOn(enabled: Boolean) {
+    val window = (LocalContext.current as? Activity)?.window
+    DisposableEffect(window, enabled) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (enabled) window?.addFlags(flag)
+        onDispose { if (enabled) window?.clearFlags(flag) }
     }
 }
 

@@ -14,6 +14,9 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -62,5 +65,17 @@
             </intent-filter>
 
         </activity>
+
+        <!-- Its own launcher entry, so a watch face shortcut or button can go straight to Hermes. -->
+        <activity-alias
+            android:name="com.t3tools.t3code.wear.HermesActivity"
+            android:exported="true"
+            android:label="@string/hermes_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

@@ -30,6 +30,7 @@ data class ThreadRow(
     val lastActivityAt: String,
     val settled: Boolean = false,
     val environmentId: String = "",
+    val agent: String = "",
 ) {
     /** Settled threads are only visible after explicitly expanding their section. */
     val tucked: Boolean get() = settled
@@ -37,6 +38,11 @@ data class ThreadRow(
 
 fun sortRows(rows: List<ThreadRow>): List<ThreadRow> =
     rows.sortedByDescending { it.lastActivityAt }
+
+/** The permanent Hermes chat: the one titled Hermes, else the Hermes thread used last. */
+fun hermesThread(rows: List<ThreadRow>): ThreadRow? =
+    rows.filter { it.agent == "hermes" }
+        .maxWithOrNull(compareBy({ it.title.equals("Hermes", ignoreCase = true) }, { it.lastActivityAt }))
 
 /** Threads waiting on the user: how many, and the most recently active one. */
 data class Attention(val count: Int, val first: ThreadRow?)

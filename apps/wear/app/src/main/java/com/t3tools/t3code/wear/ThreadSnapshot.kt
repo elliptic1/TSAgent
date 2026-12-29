@@ -11,7 +11,9 @@ private fun JSONArray?.objects(): List<JSONObject> =
 
 /** Current shells expose status and a pending request directly; older servers use session fields. */
 internal fun shellThreadStatus(thread: JSONObject): ThreadStatus {
+    // The phone relays only a marker for the pending request; the server sends the whole object.
     if (thread.optJSONObject("pendingRuntimeRequest") != null ||
+        thread.stringOrNull("pendingRuntimeRequestId") != null ||
         thread.optBoolean("hasPendingApprovals") || thread.optBoolean("hasPendingUserInput")) {
         return ThreadStatus.NeedsYou
     }
