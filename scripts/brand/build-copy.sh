@@ -43,6 +43,8 @@ if [ ! -d "$copy" ] ||
   [ -n "$(git -C "$copy" status --porcelain --untracked-files=no)" ]; then
   if [ -d "$copy" ]; then
     git -C "$copy" checkout --quiet --force --detach "$rev"
+    # A stopped run leaves files the copy never committed; ignored build output stays.
+    git -C "$copy" clean --quiet -fd
   else
     git -C "$source" worktree add --quiet --detach "$copy" "$rev"
   fi
