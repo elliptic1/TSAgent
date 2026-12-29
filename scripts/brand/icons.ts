@@ -1,8 +1,10 @@
-// oxlint-disable effecttsgo/node-builtin-import -- standalone tooling, as brand.ts
+// oxlint-disable effecttsgo/node-builtin-import, t3code/no-global-process-runtime -- standalone tooling, as brand.ts
 // Redraws every icon, logo and splash in a build copy from the art beside this file, so the
 // committed source keeps upstream's images. `brand.ts apply` calls it; change the art, rebuild.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import type Sharp from "sharp";
@@ -93,14 +95,14 @@ export async function writeIcons(root: string): Promise<number> {
     "sharp",
   );
   const png = (svg: string) => sharp(Buffer.from(svg)).png().toBuffer();
-  let written = 0;
+  const written = new Set<string>();
   const write = (file: string, contents: Buffer | string) => {
     const path = NodePath.join(root, file);
     if (!NodeFS.existsSync(path)) {
       throw new Error(`brand: ${file} is gone. Upstream moved it: update scripts/brand/icons.ts`);
     }
     NodeFS.writeFileSync(path, contents);
-    written += 1;
+    written.add(file);
   };
   const tile = (variant: Variant, size: number) => png(scene(size, rounded(variant, size)));
   const icoOf = async (variant: Variant, sizes: ReadonlyArray<number>) =>
@@ -117,10 +119,40 @@ export async function writeIcons(root: string): Promise<number> {
         NodePath.join(root, assets, "background.svg"),
         scene(128, BACKGROUND[variant]),
       );
+      written.add(NodePath.join(assets, "mark.svg")).add(NodePath.join(assets, "background.svg"));
       write(
         NodePath.join(directory, "icon.json"),
         `${JSON.stringify(composerProject(variant), null, 2)}\n`,
       );
+      // macOS 26 draws the app icon from this compiled catalogue and ignores the .icns beside it.
+      const catalogue = NodePath.join(NodePath.dirname(directory), "Assets.car");
+      if (!NodeFS.existsSync(NodePath.join(root, catalogue))) return;
+      // Only a Mac can compile it, and only a Mac builds the app that ships it.
+      if (NodeOS.platform() !== "darwin") return void written.add(catalogue);
+      const out = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "brand-icon-"));
+      NodeChildProcess.execFileSync(
+        "xcrun",
+        // As assets/README.md compiles upstream's.
+        [
+          "actool",
+          NodePath.join(root, directory),
+          "--compile",
+          out,
+          "--app-icon",
+          "app-icon",
+          "--output-partial-info-plist",
+          "/dev/null",
+          "--target-device",
+          "mac",
+          "--platform",
+          "macosx",
+          "--minimum-deployment-target",
+          "26.0",
+        ],
+        { stdio: ["ignore", "ignore", "inherit"] },
+      );
+      write(catalogue, NodeFS.readFileSync(NodePath.join(out, "Assets.car")));
+      NodeFS.rmSync(out, { recursive: true });
     },
     IosIconPng: async (variant, file) => write(file, await png(scene(1024, full(variant)))),
     MacIconPng: async (variant, file) => write(file, await png(scene(1024, mac(variant)))),
@@ -236,5 +268,18 @@ export async function writeIcons(root: string): Promise<number> {
         .toBuffer(),
     );
   }
-  return written;
+  // Everything under assets/ is upstream's artwork, so a file not redrawn above still shows theirs.
+  const missed = NodeFS.readdirSync(NodePath.join(root, "assets"), {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && entry.name !== "README.md")
+    .map((entry) => NodePath.relative(root, NodePath.join(entry.parentPath, entry.name)))
+    .filter((file) => !written.has(file));
+  if (missed.length > 0) {
+    throw new Error(
+      `brand: no drawing for ${missed.join(", ")}. Add one to scripts/brand/icons.ts`,
+    );
+  }
+  return written.size;
 }

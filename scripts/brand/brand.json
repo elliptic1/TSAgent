@@ -18,6 +18,7 @@
     ["nameBase, \"Code\"", "nameBase, \"{suffix}\""],
     ["Talk to T3\\b", "Talk to {agent}"],
     ["You are T3\\b", "You are {agent}"],
+    ["\\bT3-Code\\b", "{product}"],
     ["\\bT3 Code\\b", "{product}"],
     ["\\bT3 Connect\\b", "{connect}"],
     ["\\bT3 Tools, Inc\\.", "{company}"],
