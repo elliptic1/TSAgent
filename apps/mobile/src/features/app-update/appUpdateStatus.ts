@@ -35,7 +35,7 @@ export function appUpdateStatus(input: {
   if (input.working) return "building";
   if (
     state.thread !== null &&
-    state.build?.threadId !== state.thread.threadId &&
+    (state.build === null || state.build.publishedAt < state.thread.startedAt) &&
     isSameDay(state.thread.startedAt, input.now)
   )
     return "stopped";

@@ -54,16 +54,20 @@ internal object AppUpdate {
   // The immediate and periodic jobs can overlap.
   private val fetching = ReentrantLock()
 
-  /** Checks `pollUrl` now, and every 15 minutes while a build is `expected`. */
+  /** Checks `pollUrl` now and every hour, or every 15 minutes while a build is `expected`. */
   fun watch(context: Context, pollUrl: String, expected: Boolean) {
     preferences(context).edit { putString(POLL_URL, pollUrl) }
+    checkSoon(context)
     val jobs = context.getSystemService(JobScheduler::class.java)
-    jobs.schedule(job(context, CHECK_JOB).build())
-    if (!expected) {
-      jobs.cancel(WATCH_JOB)
-    } else if (jobs.getPendingJob(WATCH_JOB) == null) {
-      jobs.schedule(job(context, WATCH_JOB).setPeriodic(TimeUnit.MINUTES.toMillis(15)).build())
+    val interval = TimeUnit.MINUTES.toMillis(if (expected) 15 else 60)
+    // Scheduling again would restart the interval.
+    if (jobs.getPendingJob(WATCH_JOB)?.intervalMillis != interval) {
+      jobs.schedule(job(context, WATCH_JOB).setPeriodic(interval).build())
     }
+  }
+
+  fun checkSoon(context: Context) {
+    context.getSystemService(JobScheduler::class.java).schedule(job(context, CHECK_JOB).build())
   }
 
   private fun job(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, AppUpdateJob::class.java))
@@ -80,10 +84,36 @@ internal object AppUpdate {
   /** A build that is not newer than this app, so nothing waits on its download. */
   fun skippedKey(context: Context): String? = preferences(context).getString(SKIPPED_KEY, null)
 
+  /** Updates this app and the watch's. */
   fun install(context: Context) {
-    val file = readyFile(context)
-    check(readyKey(context) != null) { "The update is no longer available." }
-    ApkInstall.commit(context, file, "T3 Code", appUpdate = true)
+    val ready = readyKey(context) != null
+    WatchDelivery.approve(context)
+    publishToWatch(context, ready)
+    // The watch may still be getting its build, or have shown a button this app has caught up with.
+    if (ready) ApkInstall.commit(context, readyFile(context), "T3 Code", appUpdate = true) else checkSoon(context)
+  }
+
+  @Suppress("TooGenericExceptionCaught") // Most phones have no watch, or not one in reach.
+  private fun publishToWatch(context: Context, ready: Boolean) {
+    try {
+      WatchDelivery.publish(context, ready)
+    } catch (error: Exception) {
+      Log.i("T3AppUpdate", "No watch to tell about the update: ${error.message}")
+    }
+  }
+
+  @Suppress("TooGenericExceptionCaught") // The phone's own update never waits on the watch.
+  private fun deliverToWatch(context: Context, pollUrl: String, build: JSONObject, onDownload: (ApkDownload?) -> Unit) {
+    val watch = build.optJSONObject("watch") ?: return
+    try {
+      WatchDelivery.deliver(context, watch.getLong("version")) { partial ->
+        val download = ApkDownload(URL(URL(pollUrl), watch.getString("url")).toString(), partial) { _, _ -> }
+        onDownload(download)
+        download.run()
+      }
+    } catch (error: Exception) {
+      Log.w("T3AppUpdate", "Could not hand the update to the watch", error)
+    }
   }
 
   /** Returns whether to try again later. */
@@ -93,18 +123,16 @@ internal object AppUpdate {
     try {
       val build = poll(pollUrl) ?: return false
       val key = build.getString("key")
-      if (key == readyKey(context)) {
-        stopWatching(context)
-        return false
+      if (key != readyKey(context) && key != skippedKey(context)) {
+        val partial = File(directory(context), "${key.replace(':', '-')}.part")
+        directory(context).listFiles()?.filter { it.name.endsWith(".part") && it != partial }?.forEach(File::delete)
+        val download = ApkDownload(URL(URL(pollUrl), build.getString("url")).toString(), partial) { _, _ -> }
+        onDownload(download)
+        if (!download.run()) return true
+        accept(context, key, partial)
       }
-      // The server offers the previous build until the expected one is published, so keep watching.
-      if (key == skippedKey(context)) return false
-      val partial = File(directory(context), "${key.replace(':', '-')}.part")
-      directory(context).listFiles()?.filter { it.name.endsWith(".part") && it != partial }?.forEach(File::delete)
-      val download = ApkDownload(URL(URL(pollUrl), build.getString("url")).toString(), partial) { _, _ -> }
-      onDownload(download)
-      if (!download.run()) return true
-      accept(context, key, partial)
+      publishToWatch(context, readyKey(context) != null)
+      deliverToWatch(context, pollUrl, build, onDownload)
       false
     } catch (error: Exception) {
       Log.w("T3AppUpdate", "Could not fetch the app update", error)
@@ -119,7 +147,6 @@ internal object AppUpdate {
     if (isNewer(context, downloaded)) {
       check(downloaded.renameTo(readyFile(context))) { "Could not keep the update." }
       preferences(context).edit(commit = true) { putString(READY_KEY, key) }
-      stopWatching(context)
       if (!ApkInstall.appVisible) {
         ApkInstall.notifyResult(context, "T3 Code update is ready", "Tap to install.", installIntent(context))
       }
@@ -153,9 +180,6 @@ internal object AppUpdate {
       putString(SKIPPED_KEY, key)
     }
   }
-
-  private fun stopWatching(context: Context) =
-    context.getSystemService(JobScheduler::class.java).cancel(WATCH_JOB)
 
   private fun isNewer(context: Context, apk: File): Boolean {
     val offered = buildTimestamp(apk) ?: return false

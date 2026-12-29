@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -30,6 +31,7 @@ private const val EXTRA_URL = "url"
 private const val EXTRA_NAME = "name"
 private const val PREFERENCES = "t3-apk-install"
 private const val UPDATING_SELF = "updating-self"
+private const val REOPEN = "reopen"
 
 // Longer than any download can last: the server's signed URL expires after an hour.
 private const val WAKE_LOCK_MS = 60 * 60_000L
@@ -287,8 +289,17 @@ internal object ApkInstall {
   fun onSelfReplaced(context: Context) {
     val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     if (!preferences.getBoolean(UPDATING_SELF, false)) return
+    val reopen = preferences.getBoolean(REOPEN, false)
     setUpdatingSelf(context, false)
-    notifyResult(context, "T3 Code is updated", "Tap to open.", openAppIntent(context, context.packageName))
+    // The watch waits to hear that this app is current.
+    AppUpdate.checkSoon(context)
+    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+    // Android lets an app open itself from here only with "display over other apps".
+    if (reopen && launch != null && Settings.canDrawOverlays(context)) {
+      context.startActivity(launch)
+    } else {
+      notifyResult(context, "T3 Code is updated", "Tap to open.", openAppIntent(context, context.packageName))
+    }
   }
 
   private fun onInstalled(context: Context, name: String, intent: Intent) {
@@ -348,6 +359,6 @@ internal object ApkInstall {
   // Written synchronously because a self-update can kill this process right after the commit.
   private fun setUpdatingSelf(context: Context, value: Boolean) {
     context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-      .edit().putBoolean(UPDATING_SELF, value).commit()
+      .edit().putBoolean(UPDATING_SELF, value).putBoolean(REOPEN, value && appVisible).commit()
   }
 }

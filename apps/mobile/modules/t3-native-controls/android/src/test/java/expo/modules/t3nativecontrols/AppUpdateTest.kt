@@ -7,6 +7,7 @@ import java.io.File
 import java.net.ServerSocket
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,7 +60,7 @@ class AppUpdateTest {
   }
 
   @Test
-  fun `watching outlasts the previous build and ends with the next one`() {
+  fun `checks slow down once the expected build is no longer awaited`() {
     AppUpdate.accept(context, "old:0", apk("old.apk", "2026-12-14T09:00:00.000Z"))
     val next = apk("next.apk", "2026-12-22T21:17:19.029Z").readBytes()
     val jobs = context.getSystemService(JobScheduler::class.java)
@@ -85,9 +86,14 @@ class AppUpdateTest {
       assertFalse(AppUpdate.fetch(context) {})
       worker.join()
       assertEquals("new:0", AppUpdate.readyKey(context))
-      assertEquals(1, jobs.allPendingJobs.size)
+      assertEquals(listOf(15L), intervals(jobs))
+      AppUpdate.watch(context, url, expected = false)
+      assertEquals(listOf(60L), intervals(jobs))
     }
   }
+
+  private fun intervals(jobs: JobScheduler) =
+    jobs.allPendingJobs.filter { it.isPeriodic }.map { TimeUnit.MILLISECONDS.toMinutes(it.intervalMillis) }
 
   private fun offer(key: String) = """{"key":"$key","url":"/download"}""".toByteArray()
 

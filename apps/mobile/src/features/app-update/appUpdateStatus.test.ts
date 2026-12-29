@@ -10,10 +10,9 @@ const yesterday = new Date(2026, 11, 21, 23).toISOString();
 const thread = { threadId: ThreadId.make("app-update:2"), startedAt: today };
 const build = {
   key: "apk:0",
-  threadId: thread.threadId,
   name: "T3 Code.apk",
   sizeBytes: 1,
-  publishedAt: today,
+  publishedAt: new Date(2026, 11, 22, 11).toISOString(),
 };
 const nothing = { readyKey: null, skippedKey: null };
 

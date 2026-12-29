@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Standalone fork clients retain their pairing/signing identity and never load upstream OTAs.
-# Runs on the Mac mini and on Linux. Set FORK_BUILD_WEAR=0 to skip the watch APK.
+# Runs on the Mac mini and on Linux, then offers the build to the phone and watch.
+# FORK_BUILD_WEAR=0 skips the watch APK; FORK_PUBLISH=0 only builds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export APP_VARIANT=development T3CODE_MOBILE_UPDATES_ENABLED=0
@@ -45,7 +46,13 @@ if ! "$apksigner" verify --print-certs "$apk" | grep -q "SHA-256 digest: $expect
   echo "$apk is not signed with the installed app's key; it would not update in place." >&2
   exit 1
 fi
+watch_apk=
 if [[ "${FORK_BUILD_WEAR:-1}" != 0 ]]; then
   (cd apps/wear && ./gradlew :app:testReleaseUnitTest :app:assembleRelease --max-workers=2 --no-daemon)
+  watch_apk="$PWD/apps/wear/app/build/outputs/apk/release/app-release.apk"
+  echo "Watch APK: $watch_apk"
 fi
 echo "Phone APK: $apk"
+if [[ "${FORK_PUBLISH:-1}" != 0 ]]; then
+  scripts/publish-app-build.sh "$apk" ${watch_apk:+"$watch_apk"}
+fi

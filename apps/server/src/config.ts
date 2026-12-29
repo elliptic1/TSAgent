@@ -114,7 +114,7 @@ export class ServerConfig extends Context.Service<
     readonly desktopBrowserControlFd?: number | undefined;
     readonly resourceMonitorPath?: string | undefined;
     readonly autoBootstrapProjectFromCwd: boolean;
-    /** Workspace root of the project that builds mobile app updates. */
+    /** Workspace root of the project that builds mobile app updates. Set to offer any at all. */
     readonly appUpdateProject?: string | undefined;
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;

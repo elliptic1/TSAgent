@@ -140,6 +140,8 @@ const EnvServerConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   appUpdateProject: Config.NonEmptyString("T3CODE_APP_UPDATE_PROJECT").pipe(
+    // The desktop fork's own source checkout, which its "Update from source" button uses.
+    Config.orElse(() => Config.NonEmptyString("T3CODE_FORK_SOURCE_DIR")),
     Config.option,
     Config.map(Option.getOrUndefined),
   ),

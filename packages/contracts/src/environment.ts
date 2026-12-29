@@ -119,7 +119,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   composerParallelTasks: Schema.optionalKey(Schema.Boolean),
   /** Durable per-thread files, including large build outputs. */
   threadArtifacts: Schema.optionalKey(Schema.Boolean),
-  /** Set up to build new versions of the mobile app from the update button. */
+  /** Offers new versions of the mobile app through its update button, and builds them on request. */
   appUpdate: Schema.optionalKey(Schema.Boolean),
   /** Thread preferences can route usage-limited turns to a fallback account. */
   modelFallback: Schema.optionalKey(Schema.Boolean),

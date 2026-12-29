@@ -1,27 +1,28 @@
 import {
   APP_UPDATE_THREAD_PREFIX,
   AppUpdateError,
-  isAppUpdateThreadId,
   type AppUpdateDownload,
   type AppUpdateState,
 } from "@t3tools/contracts/appUpdate";
-import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadArtifact } from "@t3tools/contracts/threadArtifact";
+import { CommandId, NonNegativeInt, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Artifacts from "../artifacts/ThreadArtifactService.ts";
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
@@ -36,6 +37,15 @@ export const APP_UPDATE_ROUTE_PREFIX = "/api/app-update";
 // Outlasts a build and a few days away from the app, which renews it whenever it connects.
 const POLL_TTL_MS = 3 * 24 * 60 * 60_000;
 const APK_MIME_TYPE = "application/vnd.android.package-archive";
+
+/** scripts/publish-app-build.sh writes this last, so every file it names is complete. */
+const Manifest = Schema.Struct({
+  id: Schema.String,
+  publishedAt: Schema.String,
+  phone: Schema.String,
+  watch: Schema.optionalKey(Schema.Struct({ file: Schema.String, version: NonNegativeInt })),
+});
+const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest));
 
 const ACTIVE_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
@@ -65,15 +75,22 @@ export class AppUpdateService extends Context.Service<
     readonly poll: (
       token: string,
     ) => Effect.Effect<typeof AppUpdateDownload.Type | null, AppUpdateError>;
+    /** Resolves a download that `poll` offered with the same token. */
+    readonly resolveDownload: (
+      token: string,
+      file: string,
+    ) => Effect.Effect<
+      { readonly path: string; readonly fileName: string; readonly mimeType: string },
+      AppUpdateError
+    >;
   }
 >()("t3/appUpdate/AppUpdateService") {}
-
-const buildKey = (artifact: ThreadArtifact) => `${artifact.id}:${artifact.revision}`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const config = yield* ServerConfig.ServerConfig;
-  const artifacts = yield* Artifacts.ThreadArtifactService;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
@@ -81,6 +98,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const random = yield* SecureRandom.SecureRandom;
   const signer = yield* PayloadSigner.make("app-update-signing-key");
+  const buildsDir = path.join(config.stateDir, "app-builds");
   const mutex = yield* Semaphore.make(1);
   const started = yield* PubSub.unbounded<void>();
 
@@ -97,14 +115,11 @@ const make = Effect.gen(function* () {
     Effect.mapError(failed("storage")),
   );
 
-  const latestBuild = artifacts.list().pipe(
-    // Listed newest first.
-    Effect.map(
-      (result) =>
-        result.artifacts.find(
-          (artifact) =>
-            isAppUpdateThreadId(artifact.threadId) && artifact.mimeType === APK_MIME_TYPE,
-        ) ?? null,
+  const latestBuild = fs.readFileString(path.join(buildsDir, "latest.json")).pipe(
+    Effect.flatMap(decodeManifest),
+    Effect.catchIf(
+      (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+      () => Effect.succeed(null),
     ),
     Effect.mapError(failed("storage")),
   );
@@ -124,11 +139,13 @@ const make = Effect.gen(function* () {
         build === null
           ? null
           : {
-              key: buildKey(build),
-              threadId: build.threadId,
-              name: build.name,
-              sizeBytes: build.sizeBytes,
-              publishedAt: build.updatedAt,
+              key: build.id,
+              name: build.phone,
+              sizeBytes: yield* fs.stat(path.join(buildsDir, build.phone)).pipe(
+                Effect.map((info) => Number(info.size)),
+                Effect.mapError(failed("storage")),
+              ),
+              publishedAt: build.publishedAt,
             },
       pollUrl: yield* pollUrl,
     } satisfies AppUpdateState;
@@ -212,9 +229,20 @@ const make = Effect.gen(function* () {
     subscribe: Stream.unwrap(
       Effect.gen(function* () {
         const starts = yield* PubSub.subscribe(started);
-        return Stream.merge(
-          artifacts.subscribe().pipe(Stream.mapError(failed("storage")), Stream.as(undefined)),
-          Stream.fromSubscription(starts),
+        yield* fs
+          .makeDirectory(buildsDir, { recursive: true })
+          .pipe(Effect.mapError(failed("storage")));
+        const ready = yield* Deferred.make<void>();
+        const published = fs
+          .watch(buildsDir, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
+          .pipe(
+            Stream.filter((event) => path.basename(event.path) === "latest.json"),
+            Stream.as(undefined),
+            Stream.mapError(failed("storage")),
+          );
+        return Stream.mergeAll(
+          [published, Stream.fromEffect(Deferred.await(ready)), Stream.fromSubscription(starts)],
+          { concurrency: "unbounded" },
         ).pipe(Stream.mapEffect(() => state));
       }),
     ),
@@ -222,10 +250,21 @@ const make = Effect.gen(function* () {
       yield* verify(token);
       const build = yield* latestBuild;
       if (build === null) return null;
-      const download = yield* artifacts
-        .createDownloadUrl({ threadId: build.threadId, id: build.id })
-        .pipe(Effect.mapError(failed("storage")));
-      return { key: buildKey(build), url: download.relativeUrl };
+      const url = (file: string) => `${APP_UPDATE_ROUTE_PREFIX}/${token}/${file}`;
+      return {
+        key: build.id,
+        url: url(build.phone),
+        ...(build.watch === undefined
+          ? {}
+          : { watch: { version: build.watch.version, url: url(build.watch.file) } }),
+      };
+    }),
+    resolveDownload: Effect.fn("AppUpdateService.resolveDownload")(function* (token, file) {
+      yield* verify(token);
+      const build = yield* latestBuild;
+      if (build === null || (file !== build.phone && file !== build.watch?.file))
+        return yield* new AppUpdateError({ reason: "invalid_token" });
+      return { path: path.join(buildsDir, file), fileName: file, mimeType: APK_MIME_TYPE };
     }),
   });
 });

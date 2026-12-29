@@ -15,10 +15,9 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
-import * as Artifacts from "../artifacts/ThreadArtifactService.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
-import { layerAppUpdateRoute, layerArtifactDownloadRoute } from "../http.ts";
+import { layerAppUpdateRoute } from "../http.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Persistence from "../persistence/Sqlite.ts";
@@ -27,7 +26,6 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AppUpdate from "./AppUpdateService.ts";
 
-const APK = "application/vnd.android.package-archive";
 const projectId = ProjectId.make("t3code");
 
 const insertThread = Effect.fn("insertThread")(function* (threadId: string, createdAt: string) {
@@ -45,14 +43,25 @@ const insertThread = Effect.fn("insertThread")(function* (threadId: string, crea
   })}`;
 });
 
-const publish = Effect.fn("publish")(function* (threadId: string, name: string, mimeType = APK) {
+/** What scripts/publish-app-build.sh leaves behind. */
+const publish = Effect.fn("publish")(function* (id: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
-  const sourcePath = path.join(config.stateDir, "source.apk");
-  yield* fs.writeFileString(sourcePath, name);
-  const artifacts = yield* Artifacts.ThreadArtifactService;
-  yield* artifacts.publish({ threadId: ThreadId.make(threadId), sourcePath, name, mimeType });
+  const builds = path.join(config.stateDir, "app-builds");
+  yield* fs.makeDirectory(builds, { recursive: true });
+  yield* fs.writeFileString(path.join(builds, `phone-${id}.apk`), `phone ${id}`);
+  yield* fs.writeFileString(path.join(builds, `watch-${id}.apk`), `watch ${id}`);
+  const manifest = {
+    id,
+    commit: "abc",
+    publishedAt: "2026-12-22T12:00:00.000Z",
+    phone: `phone-${id}.apk`,
+    watch: { file: `watch-${id}.apk`, version: 7 },
+  };
+  const latest = path.join(builds, "latest.json");
+  yield* fs.writeFileString(`${latest}.tmp`, JSON.stringify(manifest));
+  yield* fs.rename(`${latest}.tmp`, latest);
 });
 
 const status = Ref.makeUnsafe<"running" | "completed">("running");
@@ -75,7 +84,6 @@ const layerLaunch = Layer.effect(
 
 const makeLayer = (appUpdateProject: string | undefined) =>
   AppUpdate.layer.pipe(
-    Layer.provideMerge(Artifacts.layer),
     Layer.provideMerge(layerLaunch),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -139,35 +147,38 @@ it.effect("refuses to start on a server that is not set up for it", () =>
   }).pipe(Effect.provide(makeLayer(undefined))),
 );
 
-it.effect("offers only APKs that update threads published, through a signed expiring link", () =>
+it.effect("offers each published build, live and through a signed expiring link", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      yield* HttpRouter.serve(Layer.mergeAll(layerAppUpdateRoute, layerArtifactDownloadRoute), {
+      yield* HttpRouter.serve(layerAppUpdateRoute, {
         disableListenLog: true,
         disableLogger: true,
       }).pipe(Layer.build);
       const client = yield* HttpClient.HttpClient;
-      yield* insertThread("app-update:1", "2026-12-22T10:00:00.000Z");
-      yield* insertThread("someone-else", "2026-12-22T11:00:00.000Z");
-      yield* publish("someone-else", "other.apk");
-      yield* publish("app-update:1", "build.log", "text/plain");
-      const before = yield* current;
+      const service = yield* AppUpdate.AppUpdateService;
+      const states = yield* Stream.toPull(service.subscribe);
+      const [before] = yield* states;
       expect(before.build).toBeNull();
       expect((yield* client.get(before.pollUrl)).status).toBe(204);
 
-      yield* publish("app-update:1", "update.apk");
-      const after = yield* current;
-      expect(after.build).toMatchObject({ name: "update.apk", threadId: "app-update:1" });
+      yield* publish("one");
+      const [after] = yield* states;
+      expect(after.build).toMatchObject({ key: "one", sizeBytes: "phone one".length });
       const polled = (yield* (yield* client.get(before.pollUrl)).json) as {
         key: string;
         url: string;
+        watch: { version: number; url: string };
       };
-      expect(polled.key).toBe(after.build?.key);
-      expect(yield* (yield* client.get(polled.url)).text).toBe("update.apk");
+      expect(polled.key).toBe("one");
+      expect(yield* (yield* client.get(polled.url)).text).toBe("phone one");
+      expect(polled.watch.version).toBe(7);
+      expect(yield* (yield* client.get(polled.watch.url)).text).toBe("watch one");
 
+      expect((yield* client.get(`${before.pollUrl}/latest.json`)).status).toBe(404);
       expect((yield* client.get(`${before.pollUrl}x`)).status).toBe(404);
       yield* TestClock.adjust("4 days");
       expect((yield* client.get(before.pollUrl)).status).toBe(404);
+      expect((yield* client.get(polled.url)).status).toBe(404);
     }),
   ).pipe(Effect.provide(Layer.mergeAll(makeLayer("/t3code"), NodeHttpServer.layerTest))),
 );

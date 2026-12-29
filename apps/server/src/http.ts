@@ -999,13 +999,32 @@ export const layerAppUpdateRoute = HttpRouter.add(
     const url = HttpServerRequest.toURL(request);
     if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
     const service = yield* AppUpdate.AppUpdateService;
-    const token = url.value.pathname.slice(`${AppUpdate.APP_UPDATE_ROUTE_PREFIX}/`.length);
-    return yield* service.poll(token).pipe(
-      Effect.map((download) =>
-        download === null
-          ? HttpServerResponse.empty({ status: 204 })
-          : HttpServerResponse.jsonUnsafe(download),
-      ),
+    const [token = "", file] = url.value.pathname
+      .slice(`${AppUpdate.APP_UPDATE_ROUTE_PREFIX}/`.length)
+      .split("/");
+    const response =
+      file === undefined
+        ? service
+            .poll(token)
+            .pipe(
+              Effect.map((download) =>
+                download === null
+                  ? HttpServerResponse.empty({ status: 204 })
+                  : HttpServerResponse.jsonUnsafe(download),
+              ),
+            )
+        : service
+            .resolveDownload(token, file)
+            .pipe(
+              Effect.flatMap((asset) =>
+                assetFileResponse(
+                  { ...asset, download: true },
+                  request.headers.range,
+                  request.headers["if-range"],
+                ),
+              ),
+            );
+    return yield* response.pipe(
       Effect.map(HttpServerResponse.setHeader("Cache-Control", "private, no-store")),
       Effect.catchTags({
         AppUpdateError: (error) =>

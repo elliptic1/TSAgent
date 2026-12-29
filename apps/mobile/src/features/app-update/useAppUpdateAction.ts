@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import type { AppUpdateState } from "@t3tools/contracts/appUpdate";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { requireOptionalNativeModule, type NativeModule } from "expo";
 import Constants from "expo-constants";
@@ -15,9 +16,8 @@ import { Alert } from "react-native";
 import type { AppBarAction } from "../../components/ui/AppBar.types";
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { ensureNotificationPermission } from "../../lib/attachmentDownload";
-import { useServerConfigs, useThreadShell } from "../../state/entities";
-import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
+import { useThreadShell } from "../../state/entities";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -44,6 +44,22 @@ const downloadedAppUpdateAtom = Atom.make<AsyncResult.AsyncResult<DownloadedAppU
   return AsyncResult.initial();
 }).pipe(Atom.keepAlive, Atom.withLabel("mobile-app-update:downloaded"));
 
+/** The environment to update from: when several build the app, the one with the newest build. */
+const appUpdateEnvironmentAtom = Atom.make((get) => {
+  let newest: { environmentId: EnvironmentId; state: AppUpdateState } | null = null;
+  for (const [environmentId, config] of get(environmentServerConfigsAtom)) {
+    if (config.environment.capabilities.appUpdate !== true) continue;
+    const state = Option.getOrNull(
+      AsyncResult.value(get(serverEnvironment.appUpdateLive({ environmentId, input: {} }))),
+    );
+    if (state === null) continue;
+    const publishedAt = state.build?.publishedAt ?? "";
+    if (newest === null || publishedAt > (newest.state.build?.publishedAt ?? ""))
+      newest = { environmentId, state };
+  }
+  return newest;
+}).pipe(Atom.withLabel("mobile-app-update:environment"));
+
 const ICONS: Record<AppUpdateStatus, AppSymbolName> = {
   ready: "tray.and.arrow.down",
   downloading: "arrow.down",
@@ -57,17 +73,9 @@ const ICONS: Record<AppUpdateStatus, AppSymbolName> = {
 export function useAppUpdateAction(): AppBarAction | null {
   const gt = useGT();
   const selectDetail = useSelectWorkspaceDetail();
-  const configs = useServerConfigs();
-  let environmentId: EnvironmentId | null = null;
-  for (const [id, config] of configs) {
-    if (config.environment.capabilities.appUpdate === true) {
-      environmentId = id;
-      break;
-    }
-  }
-  const { data: state } = useEnvironmentQuery(
-    environmentId === null ? null : serverEnvironment.appUpdateLive({ environmentId, input: {} }),
-  );
+  const live = useAtomValue(appUpdateEnvironmentAtom);
+  const environmentId = live?.environmentId ?? null;
+  const state = live?.state ?? null;
   const connection = usePreparedConnection(environmentId);
   const downloaded = Option.getOrNull(AsyncResult.value(useAtomValue(downloadedAppUpdateAtom)));
   const thread = useThreadShell(
