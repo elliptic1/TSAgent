@@ -16,8 +16,15 @@ android {
         applicationId = providers.gradleProperty("t3.applicationId").get()
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
+        // The last commit to this app, in minutes: the phone only sends a build with a higher version,
+        // so an unchanged watch app is never re-sent.
+        versionCode = providers.exec {
+            workingDir = rootProject.projectDir
+            commandLine("git", "log", "-1", "--first-parent", "--format=%ct", "--", ".")
+        }.standardOutput.asText.get().trim().toInt() / 60
         versionName = "0.1.0"
+        // 32-bit for the Pixel Watch, 64-bit for emulators. The phone sends this APK over Bluetooth.
+        ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
     }
 
     signingConfigs {
@@ -49,6 +56,7 @@ android {
     // Native libraries come prebuilt from dependencies; the watch app needs no local NDK.
     packaging {
         jniLibs.keepDebugSymbols.add("**/*.so")
+        jniLibs.useLegacyPackaging = true
     }
 
     compileOptions {

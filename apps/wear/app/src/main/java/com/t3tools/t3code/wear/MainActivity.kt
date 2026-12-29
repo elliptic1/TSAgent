@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.text.InputType
+import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -56,6 +57,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
@@ -108,6 +110,25 @@ class MainActivity : ComponentActivity() {
                     onHermesOpened = { intent.putExtra(EXTRA_HERMES_OPENED, true) })
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        WatchUpdate.appVisible = true
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                WatchUpdate.report(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("T3WatchUpdate", "Could not report the installed version", e)
+            }
+        }
+    }
+
+    override fun onStop() {
+        WatchUpdate.appVisible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -371,11 +392,26 @@ private fun SessionsScreen(
 
     PollWhileResumed(keys = listOf(refreshKey), interval = { 10000L }, load = load)
 
+    val context = LocalContext.current
+    var update by remember { mutableStateOf<WatchUpdate.Available?>(null) }
+    PollWhileResumed(keys = listOf("update"), interval = { 5000L }, load = {
+        try {
+            update = WatchUpdate.available(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("T3WatchUpdate", "Could not check for an update", e)
+        }
+    })
+
     val hermes = remember(rows) { hermesThread(rows.orEmpty()) }
     val (settled, active) = remember(rows) { rows.orEmpty().filter { it.id != hermes?.id }.partition { it.tucked } }
     ScreenScaffold(scrollState = listState, timeText = { Text(label) }) { padding ->
         WatchLazyColumn(contentPadding = padding, state = listState) {
             val r = rows
+            if (update != null) item(key = "update", contentType = "control") {
+                UpdateButton(update!!)
+            }
             when {
                 error != null -> item {
                     Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -445,6 +481,43 @@ private fun SessionsScreen(
             }
         }
     }
+}
+
+/** One tap updates this app and the phone's. */
+@Composable
+private fun UpdateButton(available: WatchUpdate.Available) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var updating by remember { mutableStateOf(false) }
+    Button(
+        onClick = {
+            updating = true
+            scope.launch {
+                try {
+                    WatchUpdate.installBoth(context)
+                    // The install closes this app; a tap that led nowhere can be repeated.
+                    delay(60_000)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Toast.makeText(context, e.message ?: "Couldn't update", Toast.LENGTH_LONG).show()
+                }
+                updating = false
+            }
+        },
+        enabled = !updating,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(if (updating) "Updating…" else "Update T3 Code") },
+        secondaryLabel = {
+            Text(
+                when (available) {
+                    WatchUpdate.Available.Both -> "Phone and watch"
+                    WatchUpdate.Available.Phone -> "Phone"
+                    WatchUpdate.Available.Watch -> "Watch"
+                },
+            )
+        },
+    )
 }
 
 /** Opens the Hermes chat ready to dictate, whichever thread currently holds it. */
