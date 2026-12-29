@@ -8,6 +8,8 @@
 # If upstream moves one of these strings the script stops; update the pattern.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Customer-facing names come from scripts/brand/brand.json, applied to a renamed copy of this checkout.
+[ -n "${BRAND_SOURCE:-}" ] || exec scripts/brand/build-copy.sh scripts/fork-build.sh "$@"
 
 signing_identity_file="$HOME/Library/Application Support/T3 Code Fork/signing-identity"
 if [ -z "${T3CODE_FORK_SIGNING_IDENTITY:-}" ]; then
@@ -73,5 +75,5 @@ export GITHUB_REPOSITORY=""
 T3CODE_SOURCE_DIR=${T3CODE_SOURCE_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}
 export T3CODE_SOURCE_DIR
 node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 \
-  --build-version "$VERSION" --output-dir release "$@"
+  --build-version "$VERSION" --output-dir "$BRAND_SOURCE/release" "$@"
 echo "fork-build: built $VERSION in release/"

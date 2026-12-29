@@ -15,7 +15,8 @@ else
 fi
 builds="${T3CODE_APP_BUILDS_DIR:-$home/userdata/app-builds}"
 latest="$builds/latest.json"
-commit=$(git rev-parse HEAD)
+# A build from the renamed copy (scripts/brand) names the commit it was generated from.
+commit=${BRAND_COMMIT:-$(git rev-parse HEAD)}
 
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   echo "Not published: commit your changes first, so the build can be traced and replaced." >&2

@@ -1,0 +1,67 @@
+{
+  "names": {
+    "product": "TS Code",
+    "short": "TS",
+    "agent": "TS Agent",
+    "connect": "TS Connect",
+    "company": "Todd B. Smith"
+  },
+  "hostedAccount": true,
+  "replace": [
+    ["Talk to T3\\b", "Talk to {agent}"],
+    ["You are T3\\b", "You are {agent}"],
+    ["\\bT3 Code\\b", "{product}"],
+    ["\\bT3 Connect\\b", "{connect}"],
+    ["\\bT3 Tools, Inc\\.", "{company}"],
+    ["\\bT3 Tools\\b", "{company}"],
+    ["\\bT3\\b(?!\\.[A-Za-z])", "{short}"],
+    ["detail=\"Hermes\"", "detail=\"React Native\""],
+    ["\\bHermes Agent\\b", "{agent}"],
+    ["\\bHermes\\b", "{agent}"]
+  ],
+  "keep": [
+    "T3 Chat",
+    "T3-Chat",
+    "T3 Code Fork/",
+    "T3 Code Fork\"",
+    "T3 Code Maintenance",
+    "HermesInternal",
+    "Hermes inspector",
+    "Metro/Hermes",
+    "T3 Code for GitHub",
+    "T3-Mode-Limit",
+    "T3-Sender-Thread",
+    "T3-Link-Label",
+    "T3-Link-Expires-At",
+    "T3-Head-Moved-At",
+    "T3-Captured-At",
+    "T3-INSIGHT-",
+    "T3 Code · ",
+    "[\"You\", \"T3\"",
+    "T3: { ...t3, workflow }",
+    "} = T3;",
+    "Hermes bytecode",
+    "Hermes heap",
+    "Hermes lacks",
+    "T3 Code \\u00B7 ",
+    "atched in T3 Code",
+    "T3 patch:"
+  ],
+  "after": [["[\"You\", \"T3\"]", "[\"You\", \"T3\", \"{short}\"]"]],
+  "forbidden": ["\\bT3\\b(?!\\.[A-Za-z])", "\\bHermes\\b"],
+  "forbiddenBuilt": [
+    "\\bT3(?= (?!in\\b|instanceof\\b|of\\b|as\\b)[A-Za-z]|['’]s\\b)",
+    "(?<=[a-z] )T3(?=[\"'])",
+    "\\bHermes\\b"
+  ],
+  "watch": ["t3\\.codes", "npx t3\\b", "\\.t3\\b", "com\\.t3tools"],
+  "include": ["apps/", "packages/", "scripts/", "native/", "packaging/", "docs/user/"],
+  "exclude": [
+    "apps/marketing/",
+    "apps/docs/",
+    "/translations/",
+    "scripts/licenses/",
+    "scripts/brand/"
+  ],
+  "catalogs": ["apps/web", "apps/mobile", "apps/desktop"]
+}
