@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="dusk" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8693C"/>
+      <stop offset="0.5" stop-color="#A52D6C"/>
+      <stop offset="1" stop-color="#34196A"/>
+    </linearGradient>
+    <radialGradient id="duskGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(24 16) scale(90)">
+      <stop stop-color="#FFD08A" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#FFD08A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#dusk)"/>
+  <rect width="128" height="128" fill="url(#duskGlow)"/>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="day" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFA54A"/>
+      <stop offset="0.6" stop-color="#F5573B"/>
+      <stop offset="1" stop-color="#E5344C"/>
+    </linearGradient>
+    <radialGradient id="dayGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(28 18) scale(96)">
+      <stop stop-color="#fff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#day)"/>
+  <rect width="128" height="128" fill="url(#dayGlow)"/>
+</svg>

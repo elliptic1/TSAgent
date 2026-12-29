@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- A chat bubble holding a prompt. Centred on 64,64; the bubble spans 24-104 by 27-101. -->
+  <path id="bubble" d="M40 27h48a16 16 0 0 1 16 16v28a16 16 0 0 1-16 16H63L45 101V87h-5a16 16 0 0 1-16-16V43a16 16 0 0 1 16-16z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+  <g id="prompt" stroke="#17181C" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M45 45l13 12-13 12"/>
+    <path d="M67 69h17"/>
+  </g>
+</svg>

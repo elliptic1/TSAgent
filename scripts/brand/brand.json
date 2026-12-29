@@ -1,13 +1,21 @@
 {
   "names": {
-    "product": "TS Code",
-    "short": "TS",
-    "agent": "TS Agent",
-    "connect": "TS Connect",
-    "company": "Todd B. Smith"
+    "product": "TSAgent",
+    "short": "TSAgent",
+    "agent": "TSAgent",
+    "connect": "TSAgent Connect",
+    "company": "Todd B. Smith",
+    "initials": "TS",
+    "suffix": "Agent"
   },
   "hostedAccount": true,
   "replace": [
+    ["T3Wordmark aria-label=\"T3\"", "T3Wordmark aria-label=\"{initials}\""],
+    ["accessibilityLabel=\"T3\"", "accessibilityLabel=\"{initials}\""],
+    ["WORDMARK_SUFFIX = \"Code\"", "WORDMARK_SUFFIX = \"{suffix}\""],
+    ["\\{\"Code\"\\}", "{\"{suffix}\"}"],
+    ["tracking-tight\">Code</span>", "tracking-tight\">{suffix}</span>"],
+    ["nameBase, \"Code\"", "nameBase, \"{suffix}\""],
     ["Talk to T3\\b", "Talk to {agent}"],
     ["You are T3\\b", "You are {agent}"],
     ["\\bT3 Code\\b", "{product}"],
@@ -48,7 +56,19 @@
     "T3 patch:",
     "T3${name}Stream"
   ],
-  "after": [["[\"You\", \"T3\"]", "[\"You\", \"T3\", \"{short}\"]"]],
+  "after": [
+    ["[\"You\", \"T3\"]", "[\"You\", \"T3\", \"TS\", \"{short}\"]"],
+    [
+      "M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z",
+      "M34.48 93.02L34.48 46.52L18.36 46.52L18.36 37.94L61.08 37.94L61.08 46.52L45.03 46.52L45.03 93.02ZM87.59 93.96Q81.61 93.96 76.93 91.91Q72.25 89.87 69.53 85.94Q66.82 82 66.74 76.42L77.99 76.42Q78.07 78.85 79.25 80.82Q80.43 82.79 82.51 83.93Q84.6 85.07 87.51 85.07Q90.03 85.07 91.88 84.24Q93.73 83.42 94.75 81.92Q95.77 80.43 95.77 78.38Q95.77 76.02 94.63 74.45Q93.49 72.88 91.48 71.77Q89.48 70.67 86.84 69.77Q84.21 68.86 81.3 67.84Q74.77 65.72 71.34 62.18Q67.92 58.64 67.92 52.81Q67.92 47.86 70.32 44.32Q72.72 40.78 76.97 38.89Q81.22 37 86.64 37Q92.23 37 96.44 38.93Q100.65 40.86 103.13 44.47Q105.61 48.09 105.68 52.97L94.35 52.97Q94.28 51.16 93.29 49.55Q92.31 47.94 90.58 46.95Q88.85 45.97 86.49 45.97Q84.44 45.89 82.75 46.6Q81.06 47.31 80.08 48.68Q79.09 50.06 79.09 52.11Q79.09 54.07 80.08 55.41Q81.06 56.75 82.79 57.73Q84.52 58.71 86.88 59.54Q89.24 60.37 91.99 61.23Q96.09 62.65 99.55 64.58Q103.01 66.5 105.05 69.57Q107.1 72.64 107.1 77.67Q107.1 82 104.82 85.7Q102.54 89.4 98.25 91.68Q93.96 93.96 87.59 93.96Z"
+    ],
+    ["androidAdaptiveBackgroundColor: \"#347FF8\"", "androidAdaptiveBackgroundColor: \"#F5573B\""],
+    ["androidAdaptiveBackgroundColor: \"#111533\"", "androidAdaptiveBackgroundColor: \"#A52D6C\""],
+    ["androidAdaptiveBackgroundColor: \"#000000\"", "androidAdaptiveBackgroundColor: \"#F5573B\""],
+    ["androidNotificationColor: \"#00639B\"", "androidNotificationColor: \"#F5573B\""],
+    ["androidNotificationColor: \"#7565C7\"", "androidNotificationColor: \"#F5573B\""],
+    ["androidNotificationColor: \"#FFFFFF\"", "androidNotificationColor: \"#F5573B\""]
+  ],
   "forbidden": ["\\bT3\\b(?!\\.[A-Za-z])", "\\bHermes\\b"],
   "forbiddenBuilt": [
     "\\bT3(?= (?!in\\b|instanceof\\b|of\\b|as\\b)[A-Za-z]|['’]s\\b)",

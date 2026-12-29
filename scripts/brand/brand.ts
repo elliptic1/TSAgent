@@ -2,13 +2,16 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- standalone tooling: also runs against checkouts that have no node_modules.
 // Renames the product in a throwaway build copy, so the committed source stays identical to upstream.
 // Every name comes from brand.json: change it there, rebuild the copy with build-copy.sh, build from the copy.
-//   node scripts/brand/brand.ts apply            rewrite the checkout in the current directory (build copies only)
+//   node scripts/brand/brand.ts apply            rewrite the checkout in the current directory (build copies only),
+//                                                and redraw its icons from scripts/brand/art (icons.ts)
 //   node scripts/brand/brand.ts check [paths]    fail when a forbidden name is left in the source, or in built files
 //   node scripts/brand/brand.ts selftest
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+
+import { writeIcons } from "./icons.ts";
 
 interface Brand {
   readonly names: Record<string, string>;
@@ -140,7 +143,7 @@ function rekey(
   return { moved, unmatched };
 }
 
-function apply(root: string): void {
+async function apply(root: string): Promise<void> {
   if (
     git(root, "rev-parse", "--git-dir").trim() === git(root, "rev-parse", "--git-common-dir").trim()
   ) {
@@ -157,16 +160,27 @@ function apply(root: string): void {
   const before = catalogDirectories.map(readCatalogs);
 
   let changed = 0;
+  const unused = new Set([
+    ...brand.replace.map(([source]) => source),
+    ...brand.after.map(([from]) => from),
+  ]);
   for (const file of trackedFiles(root, false)) {
     const path = NodePath.join(root, file);
     const text = NodeFS.readFileSync(path, "utf8");
     if (text.includes("\0")) continue;
+    brand.replace.forEach(([source], index) => {
+      if (unused.has(source) && text.search(rules[index]![0]) !== -1) unused.delete(source);
+    });
+    for (const [from] of brand.after) if (text.includes(from)) unused.delete(from);
     const renamed = rebrand(text);
     if (renamed === text) continue;
     NodeFS.writeFileSync(path, renamed);
     changed += 1;
   }
   console.log(`brand: renamed text in ${changed} files`);
+  // Upstream reworded the line a rule was written for, so what it renamed may show the old text.
+  for (const rule of unused) console.log(`brand: note: nothing matches "${rule.slice(0, 60)}"`);
+  console.log(`brand: redrew ${await writeIcons(root)} icons and logos`);
 
   brand.catalogs.forEach((app, index) => {
     const cwd = NodePath.join(root, app);
@@ -236,44 +250,57 @@ function check(root: string, paths: ReadonlyArray<string>): void {
 }
 
 function selftest(): void {
-  NodeAssert.equal(rebrand("Talk to T3"), "Talk to TS Agent");
+  const { product, short, agent, connect, company } = brand.names;
+  NodeAssert.equal(rebrand("Talk to T3"), `Talk to ${agent}`);
   NodeAssert.equal(
     rebrand("T3 Code's T3 Connect, by T3 Tools, Inc."),
-    "TS Code's TS Connect, by Todd B. Smith",
+    `${product}'s ${connect}, by ${company}`,
   );
-  NodeAssert.equal(rebrand("Ask Hermes about T3's threads"), "Ask TS Agent about TS's threads");
-  NodeAssert.equal(rebrand("Link T3 Chat to T3 Code"), "Link T3 Chat to TS Code");
+  NodeAssert.equal(
+    rebrand("Ask Hermes about T3's threads"),
+    `Ask ${agent} about ${short}'s threads`,
+  );
+  NodeAssert.equal(rebrand("Link T3 Chat to T3 Code"), `Link T3 Chat to ${product}`);
   NodeAssert.equal(
     rebrand(String.raw`"List\nListed\nT3 threads"`),
-    String.raw`"List\nListed\nTS threads"`,
+    String.raw`"List\nListed\n` + `${short} threads"`,
   );
   const untouched =
     "T3CODE_HOME ~/.t3 t3.codes com.t3tools.t3code T3Wordmark HermesInternal hermes acp";
   NodeAssert.equal(rebrand(untouched), untouched);
-  // Saved values and scripting names keep working; the transcript speaker also accepts the new name.
+  // Saved values and scripting names keep working; the transcript speaker also accepts the new names.
   const identifiers = 'T3.workflow("x") T3-Mode-Limit "T3 Code · " T3${name}Stream Hermes bytecode';
   NodeAssert.equal(rebrand(identifiers), identifiers);
   NodeAssert.equal(
     rebrand('Schema.Literals(["You", "T3"]) onTranscript("T3", text)'),
-    'Schema.Literals(["You", "T3", "TS"]) onTranscript("TS", text)',
+    `Schema.Literals(["You", "T3", "TS", "${short}"]) onTranscript("${short}", text)`,
   );
-  NodeAssert.equal(rebrand('name: "Hermes Agent"'), 'name: "TS Agent"');
+  NodeAssert.equal(rebrand('name: "Hermes Agent"'), `name: "${agent}"`);
+  // The wordmark is drawn letters beside a typed word, so both halves are renamed.
+  NodeAssert.equal(
+    rebrand('<T3Wordmark aria-label="T3" /> {"Code"}'),
+    `<T3Wordmark aria-label="${brand.names.initials}" /> {"${brand.names.suffix}"}`,
+  );
   const before = {
     "en.json": { old: ["Update T3 Code on ", ["environment"]], same: "Save" },
     "de.json": { old: ["T3 Code auf ", ["environment"], " aktualisieren"], same: "Speichern" },
   };
   const after = {
-    "en.json": { fresh: ["Update TS Code on ", ["environment"]], same: "Save" },
-    "de.json": { fresh: ["Update TS Code on ", ["environment"]], same: "Speichern" },
+    "en.json": { fresh: [`Update ${product} on `, ["environment"]], same: "Save" },
+    "de.json": { fresh: [`Update ${product} on `, ["environment"]], same: "Speichern" },
   };
   NodeAssert.deepEqual(rekey(before, after), { moved: 1, unmatched: 0 });
-  NodeAssert.deepEqual(after["de.json"].fresh, ["TS Code auf ", ["environment"], " aktualisieren"]);
+  NodeAssert.deepEqual(after["de.json"].fresh, [
+    `${product} auf `,
+    ["environment"],
+    " aktualisieren",
+  ]);
   console.log("brand: selftest passed");
 }
 
 const [command, ...rest] = process.argv.slice(2);
 const root = git(process.cwd(), "rev-parse", "--show-toplevel").trim();
-if (command === "apply") apply(root);
+if (command === "apply") await apply(root);
 else if (command === "check") check(root, rest);
 else if (command === "selftest") selftest();
 else {
