@@ -6,6 +6,7 @@
     "connect": "TS Connect",
     "company": "Todd B. Smith"
   },
+  "hostedAccount": true,
   "replace": [
     ["Talk to T3\\b", "Talk to {agent}"],
     ["You are T3\\b", "You are {agent}"],

@@ -4,6 +4,8 @@
 # FORK_BUILD_WEAR=0 skips the watch APK; FORK_PUBLISH=0 only builds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Customer-facing names come from scripts/brand/brand.json, applied to a renamed copy of this checkout.
+[[ -n "${BRAND_SOURCE:-}" ]] || exec scripts/brand/build-copy.sh scripts/fork-build-android.sh "$@"
 if [[ "${FORK_PUBLISH:-1}" != 0 ]]; then
   scripts/publish-app-build.sh --check
 fi
