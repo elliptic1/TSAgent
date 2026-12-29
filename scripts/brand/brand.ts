@@ -46,8 +46,8 @@ const BINARY =
   /\.(png|jpe?g|gif|webp|ico|icns|pdf|ttf|otf|woff2?|mp[34]|wav|zip|gz|zst|br|jar|keystore|map)$/i;
 
 /** `keep` entries survive untouched: other products' names, and paths the installed apps already use. */
-function mask(text: string): string {
-  return brand.keep.reduce((out, literal, index) => out.replaceAll(literal, `\0${index}\0`), text);
+function mask(text: string, keep = brand.keep): string {
+  return keep.reduce((out, literal, index) => out.replaceAll(literal, `\0${index}\0`), text);
 }
 
 function rebrand(text: string): string {
@@ -205,6 +205,7 @@ function check(root: string, paths: ReadonlyArray<string>): void {
   const forbidden = pattern(patterns.join("|"));
   const watch = brand.watch.map((pattern) => [pattern, new RegExp(pattern, "g")] as const);
   const watched = new Map<string, number>();
+  const keepBytes = brand.keep.map((literal) => Buffer.from(literal).toString("latin1"));
   const leaks: Array<string> = [];
   let total = 0;
   for (const file of files) {
@@ -212,7 +213,7 @@ function check(root: string, paths: ReadonlyArray<string>): void {
     // latin1 keeps every byte, so built bundles and native libraries can be searched too.
     const raw = NodeFS.readFileSync(file, "latin1");
     if (paths.length === 0 && raw.includes("\0")) continue;
-    const text = mask(raw);
+    const text = mask(raw, keepBytes);
     for (const [pattern, expression] of watch) {
       watched.set(pattern, (watched.get(pattern) ?? 0) + (text.match(expression)?.length ?? 0));
     }

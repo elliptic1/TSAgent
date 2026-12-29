@@ -50,9 +50,9 @@ if [ ! -d "$copy" ] ||
     cd "$copy"
     vp i --frozen-lockfile -- --yes < /dev/null
     node "$here/brand.ts" apply
+    node "$here/brand.ts" check
     git add -A
     git commit --quiet --no-verify -m "$generated"
-    node "$here/brand.ts" check
   )
 fi
 
