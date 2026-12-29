@@ -39,8 +39,9 @@ data class ThreadRow(
 fun sortRows(rows: List<ThreadRow>): List<ThreadRow> =
     rows.sortedByDescending { it.lastActivityAt }
 
-/** The Assistant's chat: its named Hermes thread, else the Hermes thread used last. As `selectAssistantThread`. */
-private val ASSISTANT_TITLES = setOf("assistant", "hermes")
+/** The Assistant's chat: its named Hermes thread, else the Hermes thread used last. As `selectAssistantThread`.
+ * The capitalized title is the one a branded build renames. */
+private val ASSISTANT_TITLES = setOf("assistant", "hermes", "Hermes".lowercase())
 
 fun hermesThread(rows: List<ThreadRow>): ThreadRow? =
     rows.filter { it.agent == "hermes" }

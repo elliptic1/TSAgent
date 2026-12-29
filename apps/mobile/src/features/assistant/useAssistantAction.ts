@@ -22,10 +22,10 @@ export function useAssistantAction(): AppBarAction | null {
   const working = isThreadWorking(thread);
   return {
     accessibilityLabel: needsUser
-      ? gt`Assistant needs you`
+      ? gt`Hermes needs you`
       : working
-        ? gt`Assistant is working`
-        : gt`Assistant`,
+        ? gt`Hermes is working`
+        : gt`Hermes`,
     icon: "robot",
     prominent: true,
     indicator: needsUser ? "attention" : working ? "working" : undefined,

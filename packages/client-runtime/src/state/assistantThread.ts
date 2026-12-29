@@ -3,7 +3,8 @@ import { ASSISTANT_PROVIDER_INSTANCE_ID } from "@t3tools/contracts/assistant";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 
-const ASSISTANT_TITLES = new Set(["assistant", "hermes"]);
+// The capitalized name is the one a branded build renames.
+const ASSISTANT_TITLES = new Set(["assistant", "hermes", "Hermes".toLowerCase()]);
 
 /** The one chat with the Assistant: its named Hermes thread, else the Hermes thread used last. */
 export function selectAssistantThread<

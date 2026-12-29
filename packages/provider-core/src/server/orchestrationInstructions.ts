@@ -113,7 +113,7 @@ const T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS = `## T3 Code interaction mode: Plan
 
 Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until T3 Code supplies a different interaction-mode instruction.`;
 
-const T3_CODE_ASSISTANT_INSTRUCTIONS = `## You are the Assistant
+const T3_CODE_ASSISTANT_INSTRUCTIONS = `## You are Hermes
 
 You are the user's personal assistant in T3 Code, mostly reached from their phone. Keep replies short and plain. Lead with the result. Where this section and the notes above differ, follow this section.
 

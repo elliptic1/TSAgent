@@ -214,7 +214,7 @@ function BrowserPreviewScreen({
                   <View className="gap-2 border-b border-secondary-border px-3 py-2">
                     <View className="flex-row items-center gap-3">
                       <AppText className="flex-1 text-sm text-foreground-muted">
-                        {gt`The Assistant can’t see this page until you’re done.`}
+                        {gt`Hermes can’t see this page until you’re done.`}
                       </AppText>
                       <Button
                         label={gt`I’m done`}
