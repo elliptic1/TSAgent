@@ -431,7 +431,7 @@ private fun SessionsScreen(
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
                                 secondaryContentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
-                            label = { Text("\uD83C\uDFA4 Hermes") },
+                            label = { Text("\uD83C\uDFA4 Assistant") },
                             secondaryLabel = when (hermes.status) {
                                 ThreadStatus.NeedsYou -> { { Text("Needs you") } }
                                 ThreadStatus.Working -> { { Text("Working") } }
@@ -527,17 +527,17 @@ private fun HermesScreen(api: T3Api, prefs: SharedPreferences, onExpired: () -> 
     var message by remember { mutableStateOf<String?>(null) }
     val id = threadId
     if (id != null) {
-        ThreadScreen(api, id, initialTitle = "Hermes", onExpired = onExpired, handsFreePrefs = prefs)
+        ThreadScreen(api, id, initialTitle = "Assistant", onExpired = onExpired, handsFreePrefs = prefs)
         return
     }
     PollWhileResumed(keys = listOf("hermes"), interval = { 5000L }, load = {
         try {
             threadId = hermesThread(api.threads())?.id
-            message = "No Hermes chat yet. Start one in T3 Code on your phone."
+            message = "No Assistant chat yet. Start one in T3 Code on your phone."
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = e.message ?: "Could not reach Hermes"
+            message = e.message ?: "Could not reach the Assistant"
         }
     })
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {

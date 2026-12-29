@@ -79,7 +79,65 @@ export function SecretRequestCard(props: {
       />
     );
   }
-  return <PendingSecretRequestForm environmentId={props.environmentId} item={item} />;
+  return item.browserTabId === undefined ? (
+    <PendingSecretRequestForm environmentId={props.environmentId} item={item} />
+  ) : (
+    <PendingBrowserHelp environmentId={props.environmentId} item={item} />
+  );
+}
+
+/** The user signs in on the agent's tab in the Browser panel, then says so here. */
+function PendingBrowserHelp(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+}) {
+  const { item } = props;
+  const gt = useGT();
+  const messages = useMessages();
+  const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
+    label: "answer browser request",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async (type: "done" | "decline") => {
+    const input = secretRequestAnswerInput(item, { type });
+    if (input === null) return;
+    setSubmitting(true);
+    setError(null);
+    const result = await answer({ environmentId: props.environmentId, input });
+    setSubmitting(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(secretRequestFailureMessage(squashAtomCommandFailure(result), messages));
+  };
+  return (
+    <div
+      data-v2-item-type={item.type}
+      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/60 bg-card p-3"
+    >
+      <p className="text-sm font-medium text-foreground">{gt`${{ site: item.label }} needs you`}</p>
+      <p dir={textDirection(item.reason)} className="text-sm text-muted-foreground">
+        {item.reason}
+      </p>
+      {error !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex justify-end gap-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={submitting}
+          onClick={() => void send("decline")}
+        >{gt`Not now`}</Button>
+        <Button size="sm" disabled={submitting} onClick={() => void send("done")}>
+          {gt`I’m done`}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 type FillSecret = (value: string) => boolean;

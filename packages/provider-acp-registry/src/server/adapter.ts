@@ -18,6 +18,7 @@ import {
   makeCopilotSubagentRouting,
 } from "./copilotAcp.ts";
 import { prefersHttpMcpTransport } from "./mcpTransport.ts";
+import { ASSISTANT_PROVIDER_INSTANCE_ID } from "@t3tools/contracts/assistant";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
@@ -294,6 +295,9 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     // Claude Code and Hermes defer tools natively, and Hermes confuses T3's tool_search/tool_call with
     // its own; Copilot uses dynamic tools/list_changed; other ACP agents defer via tool_search/tool_call.
     ...(isClaude || isHermesCommand ? {} : { deferMcpTools: "proxy" as const }),
+    ...(isHermesCommand && options.instanceId === ASSISTANT_PROVIDER_INSTANCE_ID
+      ? { assistant: true }
+      : {}),
     ...(isAntigravityCli ? { wakeOnDetachedRequest: true, replyEndsWithUsageUpdate: true } : {}),
     promptFailure: (cause) =>
       acpRegistryPromptFailure(isVibe ? "mistral-vibe" : registryAgentId, cause),

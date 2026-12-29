@@ -2821,6 +2821,56 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
+it.effect("agents cannot read or use a tab while the user signs in on it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, broker, tabId } = yield* ready;
+      const handoff = (active: boolean) =>
+        broker.invoke({ scope, tabId, operation: "handoff", input: { active } });
+      yield* handoff(true);
+      const refused = Effect.forEach(
+        [
+          { operation: "snapshot", input: {} },
+          { operation: "status", input: {} },
+          { operation: "waitFor", input: { text: "Welcome" } },
+          { operation: "evaluate", input: { expression: "document.body.innerText" } },
+          { operation: "open", input: {} },
+          { operation: "close", input: {} },
+          { operation: "recordingStart", input: {} },
+        ] as const,
+        ({ operation, input }) =>
+          broker.invoke<void>({ scope, tabId, operation, input }).pipe(
+            Effect.flip,
+            Effect.map((error) => expect(error).toMatchObject({ reason: "humanControl" })),
+          ),
+      );
+      yield* refused;
+
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      contexts[0]!.page.emit("console", {
+        type: () => "log",
+        text: () => "code=123456",
+        args: () => [],
+      });
+      yield* refused;
+
+      // Done, but the user's viewer still holds the tab: it stays closed until that lets go.
+      const ending = yield* handoff(false).pipe(Effect.forkScoped);
+      yield* refused;
+      yield* viewer.input({ type: "releaseControl" });
+      yield* Fiber.join(ending);
+      const snapshot = yield* broker.invoke<PreviewAutomationSnapshot>({
+        scope,
+        tabId,
+        operation: "snapshot",
+        input: {},
+      });
+      expect(JSON.stringify(snapshot)).not.toContain("123456");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("the next viewer answers a dialog whose click outlived the viewer that made it", () => {
   const answered = Promise.withResolvers<void>();
   return Effect.scoped(

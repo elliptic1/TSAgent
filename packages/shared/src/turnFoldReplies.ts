@@ -53,7 +53,7 @@ const IMAGE_RE = /!\[[^\]]*\]/;
 
 const QUESTION_TOOL_RE = /(?:^|[\s._:/-])(?:askuserquestion|ask_question)$/i;
 const INTERACTIVE_PAUSE_TOOL_RE =
-  /(?:^|[\s._:/-])(?:askuserquestion|ask_question|request_secret)$/i;
+  /(?:^|[\s._:/-])(?:askuserquestion|ask_question|request_secret|request_browser_help)$/i;
 // Tools an agent calls to wait or tidy up after it has already answered.
 const HOUSEKEEPING_TOOL_RE =
   /(?:^|[._:/-])(?:watch_pull_request|unwatch_pull_request|link_pull_requests?|link_issue|t3_background_wait|taskstop|manage_task|t3_preview_close|preview_close|device_close|t3_thread_organize)$/i;

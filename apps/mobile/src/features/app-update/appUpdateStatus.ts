@@ -14,19 +14,18 @@ export type AppUpdateStatus =
   | "building"
   /** The last update thread, started today, ended without a new build. */
   | "stopped"
-  /** The running app was built today. */
+  /** The newest published build is already installed. */
   | "current"
   | "available";
 
-function isSameDay(iso: unknown, now: Date): boolean {
-  return typeof iso === "string" && new Date(iso).toDateString() === now.toDateString();
+function isSameDay(iso: string, now: Date): boolean {
+  return new Date(iso).toDateString() === now.toDateString();
 }
 
 export function appUpdateStatus(input: {
   readonly state: AppUpdateState;
   readonly downloaded: DownloadedAppUpdate;
   readonly working: boolean;
-  readonly installedBuildTimestamp: unknown;
   readonly now: Date;
 }): AppUpdateStatus {
   const { state, downloaded } = input;
@@ -39,5 +38,5 @@ export function appUpdateStatus(input: {
     isSameDay(state.thread.startedAt, input.now)
   )
     return "stopped";
-  return isSameDay(input.installedBuildTimestamp, input.now) ? "current" : "available";
+  return state.build === null ? "available" : "current";
 }

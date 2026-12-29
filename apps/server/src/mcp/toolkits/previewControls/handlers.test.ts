@@ -12,9 +12,12 @@ import * as Preview from "../../../preview/Manager.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as PreviewControlsHandlers from "./handlers.ts";
 import { PreviewControlsToolkit } from "./tools.ts";
+
+const unusedOrchestrator = {} as OrchestratorMcpService.OrchestratorMcpServiceShape;
 
 it.effect("list and close require the preview capability before closing a tab", () =>
   Effect.gen(function* () {
@@ -50,6 +53,7 @@ it.effect("list and close require the preview capability before closing a tab", 
       ),
       Layer.succeed(Preview.PreviewManager, manager),
       McpToolAccessTestkit.liveThreadsLayer,
+      Layer.succeed(OrchestratorMcpService.OrchestratorMcpService, unusedOrchestrator),
     );
     const toolkit = yield* PreviewControlsToolkit.pipe(
       Effect.provide(
@@ -89,5 +93,27 @@ it.effect("list and close require the preview capability before closing a tab", 
     });
     expect(yield* call("t3_preview_close", { tabId: tab.tabId }, ["preview"])).toEqual({});
     expect((yield* manager.list({ threadId })).sessions).toEqual([]);
+  }),
+);
+
+it.effect("offers request_browser_help to the Assistant only", () =>
+  Effect.gen(function* () {
+    const offered = (providerInstanceId: string) =>
+      Effect.sync(McpInvocationContext.assistantOnly).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          environmentId: EnvironmentId.make("environment"),
+          requestNamespace: "session",
+          thread: {
+            threadId: ThreadId.make("thread"),
+            providerSessionId: "session",
+            providerInstanceId: ProviderInstanceId.make(providerInstanceId),
+          },
+          client: undefined,
+          capabilities: new Set(["preview" as const]),
+          issuedAt: 0,
+        }),
+      );
+    expect(yield* offered("hermes")).toBe(true);
+    expect(yield* offered("codex")).toBe(false);
   }),
 );

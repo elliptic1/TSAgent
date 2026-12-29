@@ -176,7 +176,11 @@ function SecretRequestCard(props: {
   if (item.type !== "secret_request") return null;
   const display = secretRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
-    return <PendingSecretRequest environmentId={props.environmentId} item={item} />;
+    return item.browserTabId === undefined ? (
+      <PendingSecretRequest environmentId={props.environmentId} item={item} />
+    ) : (
+      <PendingBrowserHelp environmentId={props.environmentId} item={item} />
+    );
   }
   return (
     <RequestOutcome
@@ -189,6 +193,52 @@ function SecretRequestCard(props: {
       }
       label={`${textDirectionIsolate(item.label)}${item.label}${POP_DIRECTIONAL_ISOLATE} · ${display.label}`}
     />
+  );
+}
+
+/** The user signs in on the agent's tab in the thread's browser, then says so here. */
+function PendingBrowserHelp(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+}) {
+  const m = useMessages();
+  const { item } = props;
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async (type: "done" | "decline") => {
+    const input = secretRequestAnswerInput(item, { type });
+    if (input === null) return;
+    setSubmitting(true);
+    setError(null);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.answerSecretRequest,
+      { environmentId: props.environmentId, input },
+      answerOptions,
+    );
+    setSubmitting(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(secretRequestFailureMessage(squashAtomCommandFailure(result), mNow));
+  };
+  return (
+    <Card>
+      <RequestTitle title={m(msg`${{ site: item.label }} needs you`)} detail={item.reason} />
+      <RequestError message={error} />
+      <Button
+        label={m(msg("I’m done"))}
+        tone="primary"
+        fullWidth
+        disabled={submitting}
+        onPress={() => void send("done")}
+      />
+      <Button
+        label={m(msg("Not now"))}
+        tone="text"
+        fullWidth
+        disabled={submitting}
+        onPress={() => void send("decline")}
+      />
+    </Card>
   );
 }
 

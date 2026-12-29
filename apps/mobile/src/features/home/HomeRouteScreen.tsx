@@ -21,11 +21,8 @@ import { useRememberThreadSearch } from "./useThreadSearchHistory";
 import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
-import {
-  searchThreadShellsAtom,
-  steadyNavigationThreadShellsAtom,
-  useThreadListOnScreen,
-} from "../../state/threads";
+import { searchThreadShellsAtom, useThreadListOnScreen } from "../../state/threads";
+import { listedThreadShellsAtom } from "../../state/assistant-thread";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
 import { useWorkspaceState } from "../../state/workspace";
 import {
@@ -86,10 +83,7 @@ export function HomeRouteScreen() {
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
   const threads = useLaunchingThreads(
-    useAtomValueWhileVisible(
-      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
-      visible,
-    ),
+    useAtomValueWhileVisible(searching ? searchThreadShellsAtom : listedThreadShellsAtom, visible),
   );
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();

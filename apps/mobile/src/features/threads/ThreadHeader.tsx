@@ -18,6 +18,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
+import { assistantThreadAtom } from "../../state/assistant-thread";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
@@ -77,6 +78,12 @@ export function ThreadHeader(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
+  const assistant = useAtomValue(assistantThreadAtom);
+  // The header button is the way in to the Assistant's chat, so it is never put away.
+  const isAssistant =
+    assistant !== null &&
+    assistant.id === thread?.id &&
+    assistant.environmentId === thread.environmentId;
   const triage = useThreadListActions();
   const [customFor, setCustomFor] = useState<string | null>(null);
   const listNow = useThreadListNow(thread ? [thread] : []);
@@ -86,7 +93,7 @@ export function ThreadHeader(props: {
   const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
   const titleMenu: AppBarMenuItem[] = [];
-  if (thread && menu && serverConfig) {
+  if (thread && menu && serverConfig && !isAssistant) {
     const pin = menu.pin;
     titleMenu.push({
       id: pin,
@@ -189,7 +196,7 @@ export function ThreadHeader(props: {
       onPress: props.onOpenArtifacts,
     });
   }
-  if (props.onToggleSettled) {
+  if (props.onToggleSettled && !isAssistant) {
     actions.push({
       accessibilityLabel: props.settled
         ? resolveCopy(msg("Move out of settled"))

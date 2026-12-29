@@ -1,3 +1,4 @@
+import { ASSISTANT_PROVIDER_INSTANCE_ID } from "@t3tools/contracts/assistant";
 import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -246,6 +247,13 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
   return (
     scope === undefined || (scope.thread !== undefined && scope.capabilities.has("background-wait"))
   );
+};
+
+/** `McpSchema.EnabledWhen` for tools only the Assistant is offered, so no other agent's list grows. */
+export const assistantOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread?.providerInstanceId === ASSISTANT_PROVIDER_INSTANCE_ID;
 };
 
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */

@@ -12,7 +12,7 @@ class HermesTest {
     fun prefersThePermanentChatOverNewerHermesThreads() {
         val rows = listOf(
             row("side", "Research flights", "hermes", "2026-12-29T12:00:00Z"),
-            row("main", "Hermes", "hermes", "2026-12-28T12:00:00Z"),
+            row("main", "Assistant", "hermes", "2026-12-28T12:00:00Z"),
             row("claude", "Hermes", "claudeAgent", "2026-12-29T13:00:00Z"),
         )
         assertEquals("main", hermesThread(rows)?.id)

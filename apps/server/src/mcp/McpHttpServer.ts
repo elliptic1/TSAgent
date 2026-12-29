@@ -1725,7 +1725,7 @@ const layerWorktreeToolkitRegistration = servedToolkitRegistration(
 const layerPreviewControlsRegistration = servedToolkitRegistration(
   PreviewControlsToolkit,
   PreviewControlsHandlers.layer,
-);
+).pipe(Layer.provide(OrchestratorMcpService.layer));
 
 const layerEnvironmentToolkit = servedToolkitRegistration(
   EnvironmentToolkit,

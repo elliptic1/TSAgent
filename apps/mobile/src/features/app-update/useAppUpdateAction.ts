@@ -5,7 +5,6 @@ import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { AppUpdateState } from "@t3tools/contracts/appUpdate";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { requireOptionalNativeModule, type NativeModule } from "expo";
-import Constants from "expo-constants";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -105,7 +104,6 @@ export function useAppUpdateAction(): AppBarAction | null {
       state,
       downloaded,
       working,
-      installedBuildTimestamp: Constants.expoConfig?.extra?.buildTimestamp,
       now,
     });
   // Only a tap depends on the date: the statuses it separates look the same.
@@ -177,9 +175,9 @@ export function useAppUpdateAction(): AppBarAction | null {
         ]);
         return;
       case "current":
-        Alert.alert(gt`You already have today’s version`, undefined, [
+        Alert.alert(gt`You have the newest version`, gt`Nothing newer has been built yet.`, [
           { text: gt`Cancel`, style: "cancel" },
-          { text: gt`Update again`, onPress: startUpdate },
+          { text: gt`Build a new one`, onPress: startUpdate },
         ]);
     }
   };

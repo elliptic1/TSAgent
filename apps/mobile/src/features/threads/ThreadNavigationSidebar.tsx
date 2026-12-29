@@ -48,11 +48,8 @@ import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
-import {
-  searchThreadShellsAtom,
-  steadyNavigationThreadShellsAtom,
-  useThreadListOnScreen,
-} from "../../state/threads";
+import { searchThreadShellsAtom, useThreadListOnScreen } from "../../state/threads";
+import { listedThreadShellsAtom } from "../../state/assistant-thread";
 import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -193,7 +190,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // list is off screen and catches up meanwhile.
   useThreadListOnScreen(tabActive && props.visible && !searching);
   const threads = useAtomValueWhileVisible(
-    searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
+    searching ? searchThreadShellsAtom : listedThreadShellsAtom,
     tabActive,
   );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);

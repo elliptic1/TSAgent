@@ -45,6 +45,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
+import { BrowserHelpCard } from "./BrowserHelpCard";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
@@ -73,6 +74,11 @@ export function SecretRequestCard(props: {
   const { item, visibility } = props.projectedItem;
   if (item.type !== "secret_request") return null;
   const display = secretRequestDisplay(item, visibility, m);
+  if (display.kind === "pending" && item.browserTabId !== undefined) {
+    return (
+      <BrowserHelpCard environmentId={props.environmentId} item={item} tabId={item.browserTabId} />
+    );
+  }
   if (display.kind === "pending") {
     return (
       <PendingSecretRequestForm

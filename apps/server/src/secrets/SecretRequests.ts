@@ -58,7 +58,7 @@ const fieldNames = (item: SecretRequestItem): ReadonlyArray<FieldName> =>
  */
 function answerValues(
   item: SecretRequestItem,
-  answer: Exclude<SecretRequestAnswerInput["answer"], { readonly type: "decline" }>,
+  answer: Exclude<SecretRequestAnswerInput["answer"], { readonly type: "decline" | "done" }>,
 ): ReadonlyArray<readonly [FieldName, string]> | undefined {
   if (item.fields === undefined)
     return "secret" in answer ? [[undefined, answer.secret]] : undefined;
@@ -183,9 +183,16 @@ const make = Effect.gen(function* () {
     if (run === undefined || ThreadManagementService.isTerminalRunStatus(run.status)) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
+    // A browser card takes no value, so one an outdated client sends is refused, never stored.
+    if (
+      input.answer.type !== "decline" &&
+      (input.answer.type === "done") !== (item.browserTabId !== undefined)
+    ) {
+      return yield* new SecretRequestError({ reason: "fields_mismatch" });
+    }
     // Overwrite before recording under answerLock so retries replace stale values from failed attempts.
     const values =
-      input.answer.type === "decline"
+      input.answer.type === "decline" || input.answer.type === "done"
         ? undefined
         : input.answer.type === "reference" && item.fields === undefined
           ? [[undefined, yield* readReference(input.answer.reference)] as const]
@@ -228,7 +235,7 @@ const make = Effect.gen(function* () {
         yield* Effect.forEach(omittedFields, removeField);
       }).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
-    const secretStatus = values === undefined ? "declined" : "saved";
+    const secretStatus = input.answer.type === "decline" ? "declined" : "saved";
     yield* threadManagement
       .dispatch({
         type: "secret_request.record",
@@ -243,6 +250,7 @@ const make = Effect.gen(function* () {
         ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
+        ...(item.browserTabId === undefined ? {} : { browserTabId: item.browserTabId }),
         secretStatus,
       })
       .pipe(
@@ -252,7 +260,7 @@ const make = Effect.gen(function* () {
           values !== undefined ? removeAnswered(input.threadId, item) : Effect.void,
         ),
       );
-    if (values === undefined) return;
+    if (secretStatus === "declined") return;
     // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
     const recorded = yield* threadManagement
       .getThreadRecords(input.threadId, ["turnItems"], {

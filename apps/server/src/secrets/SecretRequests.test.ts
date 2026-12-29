@@ -123,6 +123,7 @@ const withService = <A, E>(
   options: {
     readonly threadId?: ThreadId;
     readonly delivery?: "file";
+    readonly browserTabId?: string;
     readonly fields?: ReadonlyArray<{
       readonly name: string;
       readonly label: string;
@@ -394,6 +395,7 @@ const withService = <A, E>(
           url: "https://github.com/settings/tokens",
           ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
           ...(options.fields === undefined ? {} : { fields: options.fields }),
+          ...(options.browserTabId === undefined ? {} : { browserTabId: options.browserTabId }),
           secretStatus: "pending",
         },
       });
@@ -556,6 +558,25 @@ it.effect("declining stores nothing, and a request is answered once", () =>
       assert.equal(dispatched.length, 1);
       assert.deepEqual(yield* storedValues, []);
     }),
+  ),
+);
+
+it.effect("a browser request takes no value, and is done without storing one", () =>
+  withService(
+    ({ service, storedValues, dispatched }) =>
+      Effect.gen(function* () {
+        const typed = yield* service
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "hunter2" } })
+          .pipe(Effect.flip);
+        assert.equal(typed.reason, "fields_mismatch");
+        assert.equal(dispatched.length, 0);
+        yield* service.answer({ threadId, turnItemId, answer: { type: "done" } });
+        const record = firstSecretRecord(dispatched);
+        assert.equal(record.secretStatus, "saved");
+        assert.equal(record.browserTabId, "tab-1");
+        assert.deepEqual(yield* storedValues, []);
+      }),
+    { browserTabId: "tab-1" },
   ),
 );
 

@@ -2,7 +2,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { normalizePreviewUrl, previewPdfAssetUrl } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
 import { msg, useGT, useMessages } from "gt-react-native";
@@ -10,6 +10,8 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -19,6 +21,7 @@ import { useAppForeground } from "../../lib/appState";
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import { usePreparedConnection } from "../../state/session";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { BrowserHelpError, useBrowserHelpAnswer } from "../threads/BrowserHelpCard";
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import { browserTabTitle, browserTabUrl, latestBrowserTab } from "./browserTabs";
@@ -34,6 +37,8 @@ type BrowserPreviewRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
   readonly threadId: string;
   readonly tabId?: string;
+  /** The browser card this visit answers: the user signs in here and says when they are done. */
+  readonly helpItemId?: string;
 }>;
 
 export function BrowserPreviewRouteScreen({ route }: BrowserPreviewRouteScreenProps) {
@@ -48,6 +53,7 @@ export function BrowserPreviewRouteScreen({ route }: BrowserPreviewRouteScreenPr
       environmentId={EnvironmentId.make(environmentId)}
       threadId={ThreadId.make(threadId)}
       initialTabId={route.params.tabId ?? null}
+      helpItemId={route.params.helpItemId ?? null}
       onClose={onClose}
     />
   );
@@ -75,11 +81,13 @@ function BrowserPreviewScreen({
   environmentId,
   threadId,
   initialTabId,
+  helpItemId,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly initialTabId: string | null;
+  readonly helpItemId: string | null;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -94,6 +102,8 @@ function BrowserPreviewScreen({
   const [streaming, setStreaming] = useState(false);
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
+  const askedForControl = useRef(false);
+  const help = useBrowserHelpAnswer(environmentId);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
   const tab = tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs);
   const pdfUri =
@@ -199,20 +209,57 @@ function BrowserPreviewScreen({
         {({ onScrollDirection }) =>
           tab ? (
             live ? (
-              <PreviewStreamWebView
-                key={`stream:${tab.tabId}`}
-                environmentId={environmentId}
-                threadId={threadId}
-                tabId={tab.tabId}
-                pdfUri={pdfUri}
-                ref={streamRef}
-                interactive
-                background={themeVariables["--color-sheet-solid"]}
-                onPictureInPicture={onPictureInPicture}
-                onStreamingChange={setStreaming}
-                onScrollDirection={onScrollDirection}
-                onControl={(control) => setCanControl(control?.controller === "you")}
-              />
+              <>
+                {helpItemId === null ? null : (
+                  <View className="gap-2 border-b border-secondary-border px-3 py-2">
+                    <View className="flex-row items-center gap-3">
+                      <AppText className="flex-1 text-sm text-foreground-muted">
+                        {gt`The Assistant can’t see this page until you’re done.`}
+                      </AppText>
+                      <Button
+                        label={gt`I’m done`}
+                        tone="primary"
+                        disabled={help.submitting}
+                        onPress={() => {
+                          command({ type: "releaseControl" });
+                          void help
+                            .send({ id: TurnItemId.make(helpItemId), threadId }, "done")
+                            .then((answered) => {
+                              if (answered) onClose();
+                            });
+                        }}
+                      />
+                    </View>
+                    <BrowserHelpError message={help.error} />
+                  </View>
+                )}
+                <PreviewStreamWebView
+                  key={`stream:${tab.tabId}`}
+                  environmentId={environmentId}
+                  threadId={threadId}
+                  tabId={tab.tabId}
+                  pdfUri={pdfUri}
+                  ref={streamRef}
+                  interactive
+                  background={themeVariables["--color-sheet-solid"]}
+                  onPictureInPicture={onPictureInPicture}
+                  onStreamingChange={setStreaming}
+                  onScrollDirection={onScrollDirection}
+                  onControl={(control) => {
+                    setCanControl(control?.controller === "you");
+                    if (control === null) askedForControl.current = false;
+                    // The user came to act on the page, so they skip the Take control button.
+                    else if (
+                      helpItemId !== null &&
+                      control.canOperate &&
+                      !askedForControl.current
+                    ) {
+                      askedForControl.current = true;
+                      if (control.controller !== "you") command({ type: "takeControl" });
+                    }
+                  }}
+                />
+              </>
             ) : (
               <View className="flex-1" />
             )

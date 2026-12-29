@@ -14,6 +14,7 @@
     "./appUpdate": "./src/appUpdate.ts",
     "./applicationEvent": "./src/applicationEvent.ts",
     "./assets": "./src/assets.ts",
+    "./assistant": "./src/assistant.ts",
     "./assistantCitations": "./src/assistantCitations.ts",
     "./auth": "./src/auth.ts",
     "./background": "./src/background.ts",

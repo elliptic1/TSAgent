@@ -40,6 +40,7 @@ import {
   type PreviewAutomationEvaluateInput,
   type PreviewAutomationHoverInput,
   type PreviewAutomationLoadError,
+  type PreviewAutomationHandoffInput,
   type PreviewAutomationNavigateInput,
   type PreviewAutomationNetworkEntry,
   type PreviewAutomationOpenInput,
@@ -454,6 +455,11 @@ interface ServerTab {
   readonly networkEntries: Array<PreviewAutomationNetworkEntry>;
   readonly actionTimeline: Array<PreviewAutomationActionEvent>;
   readonly control: SessionControl;
+  /**
+   * While the user signs in on this tab, agents may not even read it. "ending" lasts until the
+   * user's viewer has let go of it.
+   */
+  handoff: "active" | "ending" | null;
   agentOperating: boolean;
   fileChooserIntercepted: boolean;
   readonly onFileChooser: (chooser: FileChooser) => void;
@@ -550,6 +556,8 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
   "snapshot",
   "waitFor",
 ]);
+
+const HANDOFF_RELEASE_WAIT_MS = 5_000;
 
 const AGENT_TAB_LIMIT = 8;
 const SERVER_TAB_LIMIT = 32;
@@ -1412,6 +1420,7 @@ const make = Effect.gen(function* () {
           : undefined,
       crashedUrl,
       closing: false,
+      handoff: null,
       recording: null,
       pendingRecordingStarts: 0,
       initialNavigation: null,
@@ -2008,7 +2017,8 @@ const make = Effect.gen(function* () {
       }),
     ).then(
       (tab) => {
-        if (opener.control.agentId === null) controller?.push({ _tag: "popup", tabId: tab.tabId });
+        if (opener.control.agentId === null || handoffOf(opener))
+          controller?.push({ _tag: "popup", tabId: tab.tabId });
       },
       async () => {
         await popup.close().catch(Function.constVoid);
@@ -2123,6 +2133,7 @@ const make = Effect.gen(function* () {
       (tab) =>
         tab.control.agentId !== null &&
         !reclaimingTabs.has(tab) &&
+        !isHandedOff(tab) &&
         // A paused viewer still holds the tab open.
         tab.viewers.size === 0 &&
         !isVisible(tab) &&
@@ -2263,6 +2274,64 @@ const make = Effect.gen(function* () {
           Number(isVisible(right)) - Number(isVisible(left)) || right.usedAt - left.usedAt,
       )[0]
     );
+  };
+
+  const openerOf = (tab: ServerTab) =>
+    tab.openerTabId === undefined ? undefined : tabs.get(tabKey(tab.threadId, tab.openerTabId));
+
+  /** A sign-in popup belongs to the handoff of the tab that opened it. */
+  const handoffOf = (tab: ServerTab): ServerTab | undefined => {
+    const seen = new Set<ServerTab>();
+    for (
+      let current: ServerTab | undefined = tab;
+      current && !seen.has(current);
+      current = openerOf(current)
+    ) {
+      seen.add(current);
+      if (current.handoff !== null) return current;
+    }
+    return undefined;
+  };
+
+  /** Whether the user is signing in on this tab. Ends a handoff the user has let go of. */
+  const isHandedOff = (tab: ServerTab) => {
+    const owner = handoffOf(tab);
+    if (!owner) return false;
+    const family = [...tabs.values()].filter((candidate) => handoffOf(candidate) === owner);
+    if (owner.handoff === "active" || family.some((member) => member.control.controller !== null))
+      return true;
+    // Sign-in requests carry one-time codes, so agents never see what was logged meanwhile.
+    for (const member of family) {
+      member.consoleEntries.length = 0;
+      member.networkEntries.length = 0;
+    }
+    owner.handoff = null;
+    return false;
+  };
+
+  const assertNotHandedOff = (tab: ServerTab) => {
+    if (isHandedOff(tab))
+      throw new BrowserControlInterrupted({
+        message:
+          "The user is signing in on this tab, so you cannot read or use it. Wait with request_browser_help.",
+        reason: "humanControl",
+      });
+  };
+
+  const setHandoff = async (tab: ServerTab, active: boolean) => {
+    if (active) {
+      if (tab.recording !== null || tab.pendingRecordingStarts > 0)
+        throw new BrowserControlInterrupted({
+          message: "This tab is being recorded. Stop the recording before the user signs in.",
+        });
+      tab.handoff = "active";
+      return;
+    }
+    if (tab.handoff === null) return;
+    tab.handoff = "ending";
+    // The user's viewer lets go a moment after they say they are done.
+    for (let waited = 0; waited < HANDOFF_RELEASE_WAIT_MS && isHandedOff(tab); waited += 100)
+      await new Promise((resolve) => setTimeout(resolve, 100));
   };
 
   const tabOwner = (tab: ServerTab) =>
@@ -2530,7 +2599,7 @@ const make = Effect.gen(function* () {
         .filter((candidate) => candidate.threadId === tab.threadId && candidate.control.isOpen)
         .map((candidate) => ({
           tabId: candidate.tabId,
-          url: statusUrlOf(candidate),
+          url: isHandedOff(candidate) ? null : statusUrlOf(candidate),
           ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
           owner: tabOwner(candidate),
           ownedByCaller: candidate.control.agentId === agentSessionId,
@@ -3089,6 +3158,7 @@ const make = Effect.gen(function* () {
           (request.tabIdExplicit
             ? undefined
             : latestThreadTab(request.threadId, request.agentSessionId));
+        if (tab) assertNotHandedOff(tab);
         // The tool icon only needs the URL. A busy renderer can hold up title and viewport reads.
         if ((input as { urlOnly?: boolean } | undefined)?.urlOnly === true) {
           tab?.control.assertOpen();
@@ -3157,6 +3227,7 @@ const make = Effect.gen(function* () {
           found && (request.tabIdExplicit || found.control.agentId === request.agentSessionId)
             ? found
             : undefined;
+        if (existing) assertNotHandedOff(existing);
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
         if (!existing) closeIdleAgentTabs();
@@ -3306,6 +3377,11 @@ const make = Effect.gen(function* () {
     } finally {
       startsFindingTab.delete(start);
     }
+    if (request.operation === "handoff") {
+      await setHandoff(tab, (input as PreviewAutomationHandoffInput).active);
+      return {};
+    }
+    assertNotHandedOff(tab);
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)

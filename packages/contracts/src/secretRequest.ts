@@ -26,6 +26,8 @@ export const SecretRequestAnswerInput = Schema.Struct({
       values: Schema.Record(Schema.String, TrimmedNonEmptyString),
     }),
     Schema.Struct({ type: Schema.Literal("decline") }),
+    /** The user finished in the browser tab a `browserTabId` request names. Carries no value. */
+    Schema.Struct({ type: Schema.Literal("done") }),
     /** Read once through a configured secret provider; only servers advertising `secretRequestReferences` accept it. */
     Schema.Struct({ type: Schema.Literal("reference"), reference: SecretReference }),
   ]),

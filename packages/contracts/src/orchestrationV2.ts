@@ -2247,6 +2247,8 @@ const OrchestrationV2SecretRequestFields = {
   placeholder: Schema.optional(Schema.String),
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+  /** The user signs in on this browser tab themselves; nothing is typed in the card or stored. */
+  browserTabId: Schema.optional(TrimmedNonEmptyString),
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
 
@@ -4585,6 +4587,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     placeholder: Schema.optional(Schema.String),
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+    browserTabId: Schema.optional(TrimmedNonEmptyString),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */

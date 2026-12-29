@@ -1,5 +1,10 @@
 import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
-import { clampedPositiveInt, OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
+  clampedPositiveInt,
+  OrchestratorMcpBrowserHelpInput,
+  OrchestratorMcpBrowserHelpResult,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts/orchestratorMcp";
 import { PreviewListResult, PreviewTabId } from "@t3tools/contracts/preview";
 import { PreviewAutomationError } from "@t3tools/contracts/previewAutomation";
 import * as Schema from "effect/Schema";
@@ -8,6 +13,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PreviewManager from "../../../preview/Manager.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -46,4 +52,19 @@ const PreviewCloseTool = Tool.make("t3_preview_close", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-export const PreviewControlsToolkit = Toolkit.make(PreviewListTool, PreviewCloseTool);
+const RequestBrowserHelpTool = Tool.make("request_browser_help", {
+  ...shared,
+  description:
+    "Ask the user to finish something on a browser tab only they can do: sign in, a 2FA code, a captcha, a payment. Shows a card that opens the live tab on their phone and waits until they are done. You cannot see the tab meanwhile. Never ask for a password or code in chat. If it returns `waiting`, call it again with the same `tabId`.",
+  parameters: OrchestratorMcpBrowserHelpInput,
+  success: OrchestratorMcpBrowserHelpResult,
+  dependencies: [...shared.dependencies, OrchestratorMcpService.OrchestratorMcpService],
+})
+  .annotate(Tool.Title, "Ask the user to sign in")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.assistantOnly);
+export const PreviewControlsToolkit = Toolkit.make(
+  PreviewListTool,
+  PreviewCloseTool,
+  RequestBrowserHelpTool,
+);

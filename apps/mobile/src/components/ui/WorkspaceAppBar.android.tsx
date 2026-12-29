@@ -12,6 +12,7 @@ import {
 } from "react";
 import { Pressable, View } from "react-native";
 
+import { cn } from "../../lib/cn";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import type { AppBarAction } from "./AppBar.types";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
@@ -28,6 +29,7 @@ const FILTER_FILLED_ICON = require("../../../assets/icons/filter-filled.xml");
 // Material TopAppBar: 48dp icon buttons, the last one 4dp from the end.
 const ACTION_SIZE = 48;
 const ACTION_END_INSET = 4;
+const MAX_ACTIONS = 2;
 
 export interface WorkspaceAppBarProps {
   readonly title: string;
@@ -39,8 +41,8 @@ export interface WorkspaceAppBarProps {
     readonly onOpen: () => void;
     readonly onClose: () => void;
   };
-  /** One button before search. */
-  readonly action?: AppBarAction;
+  /** Up to `MAX_ACTIONS` buttons before search. */
+  readonly actions?: ReadonlyArray<AppBarAction>;
   /** Stays trailing while searching, so it never moves and still narrows the results. */
   readonly filter?: {
     readonly accessibilityLabel: string;
@@ -137,7 +139,8 @@ export function WorkspaceAppBar(props: WorkspaceAppBarProps) {
  */
 function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
   const gt = useGT();
-  const { action, search, filter } = props;
+  const { search, filter } = props;
+  const actions = props.actions?.slice(0, MAX_ACTIONS) ?? [];
   const searching = search?.active === true;
   const { colors } = useControlTheme();
   const tint = colors["--color-header-foreground"];
@@ -212,8 +215,8 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
             // other children's new props, so changing the slot count drew the wrong glyph mid-switch.
             nativeActions={
               <>
-                {/* Room for the action, which React Native draws over the bar. */}
-                <Box modifiers={[size(action ? ACTION_SIZE : 0, ACTION_SIZE)]} />
+                {/* Room for the actions, which React Native draws over the bar. */}
+                <Box modifiers={[size(actions.length * ACTION_SIZE, ACTION_SIZE)]} />
                 {/* Not a Compose button: a disabled one would stay in the accessibility tree unnamed. */}
                 <Box contentAlignment="center" modifiers={[size(ACTION_SIZE, ACTION_SIZE)]}>
                   <Icon source={SEARCH_ICON} size={24} tint={search ? tint : "transparent"} />
@@ -228,11 +231,12 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
               </>
             }
           />
-          {action ? (
+          {actions.map((action, index) => (
             <View
+              key={typeof action.icon === "string" ? action.icon : action.icon.android}
               className="absolute items-center justify-center"
               style={{
-                right: ACTION_END_INSET + ACTION_SIZE * 2,
+                right: ACTION_END_INSET + ACTION_SIZE * (1 + actions.length - index),
                 top: (height - ACTION_SIZE) / 2,
                 width: ACTION_SIZE,
                 height: ACTION_SIZE,
@@ -246,8 +250,17 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
                 tintColorClassName="accent-header-foreground"
                 variant={action.prominent ? "primary" : "standard"}
               />
+              {action.indicator ? (
+                <View
+                  pointerEvents="none"
+                  className={cn(
+                    "absolute right-1 top-1 size-3 rounded-full border-2 border-header",
+                    action.indicator === "attention" ? "bg-danger" : "bg-warning-foreground",
+                  )}
+                />
+              ) : null}
             </View>
-          ) : null}
+          ))}
           {search ? (
             <Pressable
               accessibilityLabel={search.accessibilityLabel}

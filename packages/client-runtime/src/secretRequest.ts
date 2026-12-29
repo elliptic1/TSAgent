@@ -208,7 +208,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "browserTabId">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mSource,
 ): SecretRequestDisplay {
@@ -224,7 +224,10 @@ export function secretRequestDisplay(
       return {
         kind: "answered",
         outcome: "saved",
-        label: resolve(msg("Saved securely and kept private")),
+        label:
+          item.browserTabId === undefined
+            ? resolve(msg("Saved securely and kept private"))
+            : resolve(msg("Done in the browser")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
@@ -426,7 +429,9 @@ export type SecretRequestReply =
   | { readonly type: "save"; readonly values: Readonly<Record<string, string>> }
   /** Single-value cards only: the server reads it through `source`. */
   | { readonly type: "reference"; readonly source: SecretRequestSource; readonly reference: string }
-  | { readonly type: "decline" };
+  | { readonly type: "decline" }
+  /** Browser cards only: the user finished on the tab. */
+  | { readonly type: "done" };
 
 /** Null until every required input (and at least one) has a value, or while a reference is not `source`'s syntax. */
 export function secretRequestAnswerInput(
@@ -434,7 +439,8 @@ export function secretRequestAnswerInput(
   answer: SecretRequestReply,
 ): SecretRequestAnswerInput | null {
   const base = { threadId: item.threadId, turnItemId: item.id };
-  if (answer.type === "decline") return { ...base, answer: { type: "decline" } };
+  if (answer.type === "decline" || answer.type === "done")
+    return { ...base, answer: { type: answer.type } };
   if (answer.type === "reference") {
     const reference =
       item.fields === undefined

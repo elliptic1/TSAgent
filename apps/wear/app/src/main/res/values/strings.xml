@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">T3 Code</string>
     <string name="complication_label">Needs attention</string>
-    <string name="hermes_label">Hermes</string>
+    <string name="hermes_label">Assistant</string>
 </resources>

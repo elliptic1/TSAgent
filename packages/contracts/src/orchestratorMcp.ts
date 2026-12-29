@@ -1242,6 +1242,23 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
 
+export const OrchestratorMcpBrowserHelpInput = Schema.Struct({
+  tabId: TrimmedNonEmptyString.annotate({
+    description: "The `preview_*` tab that needs the user.",
+  }),
+  site: TrimmedNonEmptyString.annotate({ description: "Short site name, such as 'GitHub'." }),
+  reason: TrimmedNonEmptyString.annotate({
+    description: "One sentence: what the user has to do there and why.",
+  }),
+});
+export type OrchestratorMcpBrowserHelpInput = typeof OrchestratorMcpBrowserHelpInput.Type;
+
+export const OrchestratorMcpBrowserHelpResult = Schema.Struct({
+  status: Schema.Literals(["done", "waiting", "declined", "cancelled", "timed_out"]),
+  note: Schema.String,
+});
+export type OrchestratorMcpBrowserHelpResult = typeof OrchestratorMcpBrowserHelpResult.Type;
+
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({
     description:

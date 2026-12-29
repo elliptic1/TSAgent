@@ -51,6 +51,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "hover",
   "select",
   "drag",
+  "handoff",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -448,6 +449,10 @@ export const PreviewAutomationActInputs = {
   scroll: PreviewAutomationScrollInput,
 } as const;
 export type PreviewAutomationAction = keyof typeof PreviewAutomationActInputs;
+
+/** `active` keeps a tab from agents while the user signs in on it. */
+export const PreviewAutomationHandoffInput = Schema.Struct({ active: Schema.Boolean });
+export type PreviewAutomationHandoffInput = typeof PreviewAutomationHandoffInput.Type;
 
 /** One flat shape for every page action. The server decodes it with the action's strict input. */
 export const PreviewAutomationActInput = Schema.Struct({

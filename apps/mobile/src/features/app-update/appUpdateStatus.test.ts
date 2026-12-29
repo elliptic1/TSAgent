@@ -24,8 +24,7 @@ it.each<
     ReturnType<typeof appUpdateStatus>,
   ]
 >([
-  ["nothing built and an older app", {}, {}, "available"],
-  ["an app built today", {}, { installedBuildTimestamp: today }, "current"],
+  ["nothing published", {}, {}, "available"],
   ["a thread still working", { thread }, { working: true }, "building"],
   ["a published build the phone lacks", { thread, build }, { working: true }, "downloading"],
   [
@@ -37,7 +36,7 @@ it.each<
   [
     "a build that is already installed",
     { thread, build },
-    { downloaded: { readyKey: null, skippedKey: "apk:0" }, installedBuildTimestamp: today },
+    { downloaded: { readyKey: null, skippedKey: "apk:0" } },
     "current",
   ],
   ["a thread that ended today without a build", { thread }, {}, "stopped"],
@@ -48,10 +47,10 @@ it.each<
     "available",
   ],
   [
-    "yesterday's installed build",
+    "an installed build from an earlier day",
     { thread: { ...thread, startedAt: yesterday }, build },
     { downloaded: { readyKey: null, skippedKey: "apk:0" } },
-    "available",
+    "current",
   ],
 ])("%s", (_name, state, overrides, expected) => {
   expect(
@@ -59,7 +58,6 @@ it.each<
       state: { thread: null, build: null, pollUrl: "/poll", ...state },
       downloaded: nothing,
       working: false,
-      installedBuildTimestamp: yesterday,
       now,
       ...overrides,
     }),

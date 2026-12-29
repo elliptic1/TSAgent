@@ -39,10 +39,12 @@ data class ThreadRow(
 fun sortRows(rows: List<ThreadRow>): List<ThreadRow> =
     rows.sortedByDescending { it.lastActivityAt }
 
-/** The permanent Hermes chat: the one titled Hermes, else the Hermes thread used last. */
+/** The Assistant's chat: its named Hermes thread, else the Hermes thread used last. As `selectAssistantThread`. */
+private val ASSISTANT_TITLES = setOf("assistant", "hermes")
+
 fun hermesThread(rows: List<ThreadRow>): ThreadRow? =
     rows.filter { it.agent == "hermes" }
-        .maxWithOrNull(compareBy({ it.title.equals("Hermes", ignoreCase = true) }, { it.lastActivityAt }))
+        .maxWithOrNull(compareBy({ it.title.trim().lowercase() in ASSISTANT_TITLES }, { it.lastActivityAt }))
 
 /** Threads waiting on the user: how many, and the most recently active one. */
 data class Attention(val count: Int, val first: ThreadRow?)
