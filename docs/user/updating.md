@@ -56,9 +56,15 @@ If you run your own fork, a T3 Code server can build the Android app for you. In
 
 An update button then appears beside search on the app's home screen.
 
-1. Tap it to start an agent thread, listed under **Started by agents**. The agent merges upstream, fixes conflicts and failing tests, pushes the result to your fork's `main`, and builds the app. This can take a couple of hours, and you can close the app.
-2. The phone downloads the finished build on its own, over Wi-Fi or mobile data, and shows a notification. The button changes to a filled install button.
-3. Tap the button or the notification to install. The app closes to update. Android asks you to confirm if another app or a computer installed the current version.
+When a new version is ready, the button is filled. Tap it once: the app closes, updates, and your Wear OS watch updates too. If you were using the app, it reopens by itself once you allow T3 Code under Android's **Display over other apps**; otherwise a notification opens it.
+
+The phone looks for new versions about once an hour while it is closed, and downloads them over Wi-Fi or mobile data. Any build made on the server computer with `scripts/fork-build-android.sh` is offered this way. The watch app shows its own **Update T3 Code** button, which updates both devices as well. The first time, the watch asks you to allow installs from T3 Code.
+
+To build a new version from the phone when none is waiting:
+
+1. Tap the button to start an agent thread, listed under **Started by agents**. The agent merges upstream, fixes conflicts and failing tests, pushes the result to your fork's `main`, and builds the app. This can take a couple of hours, and you can close the app.
+2. The phone downloads the finished build on its own and shows a notification.
+3. Tap the button or the notification to update.
 
 While the build runs, tap the button to open its thread.
 

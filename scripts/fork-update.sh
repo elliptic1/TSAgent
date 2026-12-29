@@ -12,9 +12,9 @@
 # Usage: scripts/fork-update.sh [--rebuild] [--stage]
 #        scripts/fork-update.sh --install-staged
 # --rebuild builds and installs even when there is nothing new to merge.
-# --stage also builds the phone APK, and leaves the Mac app ready instead of installing it. The
-# daily scheduled agent publishes the APK, then runs --install-staged as its last step: that waits
-# until no agent is working, because installing restarts the app.
+# --stage also builds the phone and watch apps, which then offer the update themselves, and leaves
+# the Mac app ready instead of installing it. The daily scheduled agent runs --install-staged as its
+# last step: that waits until no agent is working, because installing restarts the app.
 #
 # Exit status: 0 done (or already up to date), 2 merge conflict or check failure to fix in
 # the update worktree, 4 the branch could not be fast-forwarded, anything else a failed step.
@@ -271,7 +271,7 @@ if [ -z "$zip" ]; then
   exit 1
 fi
 if [ "$stage" = true ]; then
-  FORK_BUILD_WEAR=0 bash scripts/fork-build-android.sh
+  bash scripts/fork-build-android.sh
   work=$staged
   rm -rf "$work"
   mkdir -p "$work"
@@ -292,7 +292,7 @@ fi
 if [ "$stage" = true ]; then
   # Daily builds would otherwise pile up here, half a gigabyte each.
   find release -maxdepth 1 -type f -newer "$started" -delete
-  echo "Staged $(basename "$zip"). Phone APK: $worktree/apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
+  echo "Staged $(basename "$zip"). The phone and watch apps are published."
   exit 0
 fi
 installed=$(keepalive_app)
