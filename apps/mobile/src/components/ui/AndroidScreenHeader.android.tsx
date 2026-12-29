@@ -9,6 +9,7 @@ import { SymbolView, type AppSymbolName } from "./AppSymbol";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { IconButton } from "./IconButton";
+import type { IconButtonProps } from "./IconButton.types";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { splitAndroidHeaderActions } from "./headerMenu.android";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
@@ -29,6 +30,7 @@ export interface AndroidHeaderAction {
   readonly overflowOnly?: boolean;
   readonly badge?: string;
   readonly alwaysVisible?: boolean;
+  readonly prominent?: boolean;
 }
 
 export function AndroidHeaderIconButton(props: {
@@ -38,6 +40,7 @@ export function AndroidHeaderIconButton(props: {
   readonly disabled?: boolean;
   readonly selected?: boolean;
   readonly iconScale?: number;
+  readonly variant?: IconButtonProps["variant"];
 }) {
   return <IconButton {...props} tintColorClassName="accent-header-foreground" />;
 }
@@ -194,6 +197,7 @@ export function AndroidScreenHeader(props: {
                     selected={action.selected}
                     icon={action.icon}
                     iconScale={action.iconScale}
+                    variant={action.prominent ? "primary" : "standard"}
                     onPress={action.onPress}
                   />
                 ),

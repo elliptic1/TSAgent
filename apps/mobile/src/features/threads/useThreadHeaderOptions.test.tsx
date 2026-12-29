@@ -37,6 +37,10 @@ vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
   return { serverEnvironment: { configValueAtom: () => Atom.make(null) } };
 });
+vi.mock("../../state/assistant-thread", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { assistantThreadAtom: Atom.make(null) };
+});
 vi.mock("../../state/shell", () => ({ shellEnvironment: { openInEditor: {} } }));
 vi.mock("../../state/entities", () => ({ useThreadShell: () => null }));
 vi.mock("../../state/pull-request-observations", () => ({
@@ -53,6 +57,7 @@ vi.mock("../../state/session", () => ({
   useEnvironmentScopeDenied: () => false,
 }));
 vi.mock("../home/useThreadListActions", () => ({ useThreadListActions: () => ({}) }));
+vi.mock("../assistant/AssistantAppBar", () => ({ AssistantAppBar: () => null }));
 vi.mock("./CustomSnoozeSheet", () => ({ CustomSnoozeSheet: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({
   AppBar: (props: AppBarProps) => {

@@ -25,6 +25,7 @@ import {
   useEnvironmentScopeDenied,
 } from "../../state/session";
 import { useNowAfter } from "../../lib/clock";
+import { AssistantAppBar } from "../assistant/AssistantAppBar";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
@@ -229,10 +230,14 @@ export function ThreadHeader(props: {
     gitMenu && props.activityMenu
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
-  const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
+  // The Assistant hands code work to other threads, so its chat has no Git or terminal buttons.
+  const menus = (isAssistant ? [props.activityMenu] : [threadMenu, terminalMenu]).filter(
+    (menu): menu is AppBarMenu => menu != null,
+  );
 
+  const Bar = isAssistant ? AssistantAppBar : AppBar;
   const bar = (
-    <AppBar
+    <Bar
       title={props.title}
       titleMenu={{ items: titleMenu, paneWidth: panes.contentPaneWidth }}
       subtitle={props.subtitle}

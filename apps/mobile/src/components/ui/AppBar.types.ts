@@ -12,7 +12,7 @@ export interface AppBarAction {
   readonly loading?: boolean;
   readonly selected?: boolean;
   readonly tintColor?: ColorValue;
-  /** Android workspace bar: fills the button, for one that is waiting on the user. */
+  /** Android: fills the button, for one that is waiting on the user or switches the main screen. */
   readonly prominent?: boolean;
   /** Android workspace bar: a dot on the button; the accessibility label must say the same. */
   readonly indicator?: "working" | "attention";
