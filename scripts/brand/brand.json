@@ -1,0 +1,40 @@
+{
+  "names": {
+    "product": "TS Code",
+    "short": "TS",
+    "agent": "TS Agent",
+    "connect": "TS Connect",
+    "company": "Todd B. Smith"
+  },
+  "replace": [
+    ["Talk to T3\\b", "Talk to {agent}"],
+    ["You are T3\\b", "You are {agent}"],
+    ["\\bT3 Code\\b", "{product}"],
+    ["\\bT3 Connect\\b", "{connect}"],
+    ["\\bT3 Tools, Inc\\.", "{company}"],
+    ["\\bT3 Tools\\b", "{company}"],
+    ["\\bT3\\b", "{short}"],
+    ["\\bHermes\\b", "{agent}"]
+  ],
+  "keep": [
+    "T3 Chat",
+    "T3-Chat",
+    "T3 Code Fork/",
+    "T3 Code Fork\"",
+    "T3 Code Maintenance",
+    "HermesInternal",
+    "Hermes inspector",
+    "Metro/Hermes"
+  ],
+  "forbidden": ["\\bT3\\b", "\\bHermes\\b"],
+  "watch": ["t3\\.codes", "npx t3\\b", "\\.t3\\b", "com\\.t3tools"],
+  "include": ["apps/", "packages/", "scripts/", "native/", "packaging/", "docs/user/"],
+  "exclude": [
+    "apps/marketing/",
+    "apps/docs/",
+    "/translations/",
+    "scripts/licenses/",
+    "scripts/brand/"
+  ],
+  "catalogs": ["apps/web", "apps/mobile", "apps/desktop"]
+}
