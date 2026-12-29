@@ -21,6 +21,7 @@ private const val PREFERENCES = "t3-watch-update"
 private const val OFFERED = "offered"
 private const val APPROVED = "approved"
 private const val CALL_TIMEOUT_SECONDS = 10L
+private const val CONFIRM_SECONDS = 60
 
 /**
  * Hands the watch app's builds to the paired watch, which has no connection of its own to the
@@ -73,6 +74,12 @@ internal object WatchDelivery {
     val channel = await(client.openChannel(nodeId, "/t3code-update/apk/$version/${file.length()}"))
     // The watch closes the channel once it has read everything; closing it here could cut that off.
     await(client.getOutputStream(channel)).use { output -> file.inputStream().use { it.copyTo(output) } }
+    // Until the watch confirms, another check would send the same build again.
+    repeat(CONFIRM_SECONDS) {
+      if (watches(context).any { it.nodeId == nodeId && maxOf(it.installed, it.staged) >= version }) return
+      Thread.sleep(1000)
+    }
+    error("The watch did not confirm version $version.")
   }
 
   /** Lets the watch show its Update button, and install every version a tap has approved. */

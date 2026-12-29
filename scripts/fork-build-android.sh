@@ -4,6 +4,9 @@
 # FORK_BUILD_WEAR=0 skips the watch APK; FORK_PUBLISH=0 only builds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ "${FORK_PUBLISH:-1}" != 0 ]]; then
+  scripts/publish-app-build.sh --check
+fi
 export APP_VARIANT=development T3CODE_MOBILE_UPDATES_ENABLED=0
 toolchain="$HOME/.local/share/t3-fork-toolchain"
 if ! command -v vp >/dev/null && [[ -d "$toolchain" ]]; then

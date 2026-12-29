@@ -3,6 +3,7 @@
 # The phone downloads both and its update button installs them. fork-build-android.sh runs this.
 #
 # Usage: scripts/publish-app-build.sh <phone.apk> [watch.apk]
+#        scripts/publish-app-build.sh --check   (only says whether this checkout may publish)
 # T3CODE_APP_BUILDS_DIR overrides the server's folder.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -29,6 +30,7 @@ if [[ -f "$latest" ]]; then
     exit 1
   fi
 fi
+[[ "$phone" != --check ]] || exit 0
 
 mkdir -p "$builds"
 id="$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:10}"
