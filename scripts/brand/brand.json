@@ -14,7 +14,9 @@
     ["\\bT3 Connect\\b", "{connect}"],
     ["\\bT3 Tools, Inc\\.", "{company}"],
     ["\\bT3 Tools\\b", "{company}"],
-    ["\\bT3\\b", "{short}"],
+    ["\\bT3\\b(?!\\.[A-Za-z])", "{short}"],
+    ["detail=\"Hermes\"", "detail=\"React Native\""],
+    ["\\bHermes Agent\\b", "{agent}"],
     ["\\bHermes\\b", "{agent}"]
   ],
   "keep": [
@@ -25,9 +27,25 @@
     "T3 Code Maintenance",
     "HermesInternal",
     "Hermes inspector",
-    "Metro/Hermes"
+    "Metro/Hermes",
+    "T3 Code for GitHub",
+    "T3-Mode-Limit",
+    "T3-Sender-Thread",
+    "T3-Link-Label",
+    "T3-Link-Expires-At",
+    "T3-Head-Moved-At",
+    "T3-Captured-At",
+    "T3-INSIGHT-",
+    "\"T3 Code · \"",
+    "[\"You\", \"T3\"",
+    "T3: { ...t3, workflow }",
+    "} = T3;",
+    "Hermes bytecode",
+    "Hermes heap",
+    "Hermes lacks"
   ],
-  "forbidden": ["\\bT3\\b", "\\bHermes\\b"],
+  "after": [["[\"You\", \"T3\"]", "[\"You\", \"T3\", \"{short}\"]"]],
+  "forbidden": ["\\bT3\\b(?!\\.[A-Za-z])", "\\bHermes\\b"],
   "forbiddenBuilt": [
     "\\bT3(?= (?!in\\b|instanceof\\b|of\\b|as\\b)[A-Za-z]|['’]s\\b)",
     "(?<=[a-z] )T3(?=[\"'])",

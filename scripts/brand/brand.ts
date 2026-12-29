@@ -14,6 +14,10 @@ interface Brand {
   readonly names: Record<string, string>;
   readonly replace: ReadonlyArray<readonly [string, string]>;
   readonly keep: ReadonlyArray<string>;
+  /** Exact text swapped last, for a saved or sent value that must keep reading the old name. */
+  readonly after: ReadonlyArray<readonly [string, string]>;
+  /** False leaves the sign-in and tunnel settings out of builds (build-copy.sh reads it). */
+  readonly hostedAccount: boolean;
   readonly forbidden: ReadonlyArray<string>;
   /** Minified code has variables called T3, so built files are searched for the name in prose only. */
   readonly forbiddenBuilt: ReadonlyArray<string>;
@@ -48,7 +52,8 @@ function mask(text: string): string {
 
 function rebrand(text: string): string {
   const renamed = rules.reduce((out, [pattern, to]) => out.replace(pattern, to), mask(text));
-  return renamed.replace(/\0(\d+)\0/g, (_, index: string) => brand.keep[Number(index)]!);
+  const kept = renamed.replace(/\0(\d+)\0/g, (_, index: string) => brand.keep[Number(index)]!);
+  return brand.after.reduce((out, [from, to]) => out.replaceAll(from, fill(to)), kept);
 }
 
 function rebrandDeep(value: unknown): unknown {
@@ -244,6 +249,14 @@ function selftest(): void {
   const untouched =
     "T3CODE_HOME ~/.t3 t3.codes com.t3tools.t3code T3Wordmark HermesInternal hermes acp";
   NodeAssert.equal(rebrand(untouched), untouched);
+  // Saved values and scripting names keep working; the transcript speaker also accepts the new name.
+  const identifiers = 'T3.workflow("x") T3-Mode-Limit "T3 Code · " Hermes bytecode';
+  NodeAssert.equal(rebrand(identifiers), identifiers);
+  NodeAssert.equal(
+    rebrand('Schema.Literals(["You", "T3"]) onTranscript("T3", text)'),
+    'Schema.Literals(["You", "T3", "TS"]) onTranscript("TS", text)',
+  );
+  NodeAssert.equal(rebrand('name: "Hermes Agent"'), 'name: "TS Agent"');
   const before = {
     "en.json": { old: ["Update T3 Code on ", ["environment"]], same: "Save" },
     "de.json": { old: ["T3 Code auf ", ["environment"], " aktualisieren"], same: "Speichern" },

@@ -17,7 +17,8 @@
 # last step: that waits until no agent is working, because installing restarts the app.
 #
 # Exit status: 0 done (or already up to date), 2 merge conflict or check failure to fix in
-# the update worktree, 4 the branch could not be fast-forwarded, anything else a failed step.
+# the update worktree, 4 the branch could not be fast-forwarded, 5 the new build did not start and
+# the previous app was put back, anything else a failed step.
 # A failed push is reported but does not stop the install.
 set -euo pipefail
 
@@ -53,28 +54,63 @@ keepalive_app() {
     sed -n 's|^ *\(/.*\.app\)/Contents/MacOS/.*|\1|p' | head -1
 }
 
-# Quits the installed copy of the app extracted in $1, replaces it, and starts the new one.
+# Points the keepalive job at the bundle $1: a renamed build has a new executable name.
+point_keepalive_at() {
+  /usr/bin/python3 -c 'import plistlib, sys
+path, executable = sys.argv[1:]
+with open(path, "rb") as file:
+    job = plistlib.load(file)
+job["ProgramArguments"][-1] = executable
+with open(path, "wb") as file:
+    plistlib.dump(job, file)' \
+    "$HOME/Library/LaunchAgents/$KEEPALIVE_LABEL.plist" \
+    "$1/Contents/MacOS/$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$1/Contents/Info.plist")"
+}
+
+# Starts the bundle $1, through the keepalive job when $2 is true.
+start_app() {
+  if [ "$2" = true ]; then
+    point_keepalive_at "$1"
+    launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$KEEPALIVE_LABEL.plist"
+  else
+    open "$1"
+  fi
+}
+
+# Whether a server that started after the file $1 was made is running.
+server_up_since() {
+  local runtime="$HOME/.t3-fork/userdata/server-runtime.json" pid
+  [ "$runtime" -nt "$1" ] || return 1
+  pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$runtime" | head -1)
+  [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null
+}
+
+# Quits the installed copy of the app extracted in $1, replaces it, and starts the new one. If the
+# new one's server does not come up, the previous app goes back: the phone needs that server.
 install_app() {
-  local work=$1 app dest id keepalive=false
+  local work=$1 app old dest id keepalive=false marker
+  local previous="$HOME/Library/Application Support/T3 Code Fork/previous.app"
   app=$(find "$work" -maxdepth 1 -name "*.app" | head -1)
   # Replace the bundle the keepalive job runs: the build's own name (T3 Code (Fork Nightly))
-  # differs from the installed one.
-  dest=$(keepalive_app)
+  # differs from the installed one. FORK_INSTALL_AS moves it to a new path, for a renamed app.
+  old=$(keepalive_app)
+  dest=${FORK_INSTALL_AS:-$old}
   [ -n "$dest" ] || dest="/Applications/$(basename "$app")"
+  [ -n "$old" ] || old=$dest
   id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")
   if keepalive_loaded; then
     # Quitting would only make the job start the old app again, so stop the job instead.
     keepalive=true
     launchctl bootout "$domain/$KEEPALIVE_LABEL" || true
-  elif app_running "$dest"; then
+  elif app_running "$old"; then
     osascript -e "tell application id \"$id\" to quit" || true
   fi
   for _ in $(seq 1 120); do
-    app_running "$dest" || break
+    app_running "$old" || break
     sleep 1
   done
-  if app_running "$dest"; then
-    echo "$dest did not quit within 2 minutes; not installing the new build." >&2
+  if app_running "$old"; then
+    echo "$old did not quit within 2 minutes; not installing the new build." >&2
     # Nobody may be at the Mac to start it again, and the phone needs its server.
     [ "$keepalive" = false ] || launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$KEEPALIVE_LABEL.plist" || true
     exit 3
@@ -84,17 +120,38 @@ install_app() {
   rm -rf "$db_copy"
   mkdir -p "$db_copy"
   cp -c "$HOME/.t3-fork/userdata/statev2.sqlite"* "$db_copy/" || echo "Could not copy the database; installing anyway." >&2
+  rm -rf "$previous"
+  [ ! -d "$old" ] || mv "$old" "$previous"
   rm -rf "$dest"
   mv "$app" "$dest"
+  marker=$(mktemp)
+  start_app "$dest" "$keepalive"
+  for _ in $(seq 1 150); do
+    server_up_since "$marker" && break
+    sleep 2
+  done
+  if ! server_up_since "$marker" && [ -d "$previous" ]; then
+    echo "The server in $dest did not start within 5 minutes; putting the previous app back." >&2
+    if [ "$keepalive" = true ]; then
+      launchctl bootout "$domain/$KEEPALIVE_LABEL" || true
+    else
+      osascript -e "tell application id \"$id\" to quit" || true
+    fi
+    for _ in $(seq 1 120); do
+      app_running "$dest" || break
+      sleep 1
+    done
+    rm -rf "$dest"
+    mv "$previous" "$old"
+    start_app "$old" "$keepalive"
+    rm -f "$marker"
+    exit 5
+  fi
+  rm -rf "$previous" "$marker"
   mkdir -p "$(dirname "$installed_rev_file")"
   cp "$work/.rev" "$installed_rev_file"
   rm -rf "$work"
   echo "Installed $dest"
-  if [ "$keepalive" = true ]; then
-    launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$KEEPALIVE_LABEL.plist"
-  else
-    open "$dest"
-  fi
 }
 
 # Internal: run detached, so it outlives the app whose agent thread started the update.
