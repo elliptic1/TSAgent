@@ -28,6 +28,7 @@ import {
   serializeAssistantCitation,
 } from "@t3tools/shared/assistantCitations";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -1489,6 +1490,78 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           },
         ]);
       }),
+  );
+
+  it.effect("browser help answered after the agent's turn ended starts the agent again", () =>
+    Effect.gen(function* () {
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      const woken = yield* Deferred.make<void>();
+      const handedBack = yield* Deferred.make<void>();
+      const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+      let runStatus: "running" | "completed" = "running";
+      let secretStatus: "pending" | "saved" = "pending";
+      const projection = () => {
+        const card = dispatched.find((command) => command.type === "secret_request.record");
+        return makeProjection(shell, {
+          runs: [
+            makeRun({
+              id: activeRunId,
+              ordinal: 1,
+              status: runStatus,
+              rootNodeId: NodeId.make("node-mcp-browser-help"),
+              activeAttemptId: RunAttemptId.make("attempt-mcp-browser-help"),
+            }),
+          ],
+          turnItems:
+            card?.type === "secret_request.record"
+              ? [
+                  makeSecretRequestItem({
+                    id: card.turnItemId,
+                    threadId: parentThreadId,
+                    runId: activeRunId,
+                    secretStatus,
+                  }),
+                ]
+              : [],
+        });
+      };
+      const layer = layerService({
+        getThreadRecords: () => Effect.sync(projection),
+        getThreadShell: () => Effect.succeed(shell),
+        dispatch: (command) =>
+          Effect.gen(function* () {
+            dispatched.push(command);
+            if (command.type === "message.dispatch") yield* Deferred.succeed(woken, undefined);
+            return emptyDispatchResult;
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const call = yield* service
+          .requestBrowserHelp(
+            makeScope(),
+            { tabId: "tab-1", site: "GitHub", reason: "Sign in." },
+            { begin: Effect.void, end: Deferred.succeed(handedBack, undefined) },
+          )
+          .pipe(Effect.forkScoped);
+        yield* TestClock.adjust("25 seconds");
+        expect((yield* Fiber.join(call)).status).toBe("waiting");
+
+        runStatus = "completed";
+        yield* TestClock.adjust("10 minutes");
+        expect(yield* Deferred.isDone(handedBack)).toBe(false);
+
+        secretStatus = "saved";
+        yield* TestClock.adjust("5 seconds");
+        yield* Deferred.await(woken);
+        expect(yield* Deferred.isDone(handedBack)).toBe(true);
+        expect(dispatched.map((command) => command.type)).toEqual([
+          "secret_request.record",
+          "message.dispatch",
+        ]);
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("requestSecret cancels its card when a steering restart supersedes the request", () =>

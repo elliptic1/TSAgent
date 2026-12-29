@@ -10043,6 +10043,53 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("keeps asking for browser help after the run that asked has ended", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const suffix = "shell-browser-help";
+      const threadId = yield* addRolledBackRecoveryCandidate(suffix);
+      const runId = RunId.make(`run:${suffix}:rolled-back`);
+      const now = yield* DateTime.now;
+      yield* sql`
+        UPDATE orchestration_v2_projection_runs
+        SET status = 'completed', payload_json = json_set(payload_json, '$.status', 'completed')
+        WHERE run_id = ${runId}
+      `;
+      for (const browserTabId of [undefined, "tab-1"]) {
+        yield* projectionStore.apply(
+          turnItemUpdatedEvent(
+            `event:${suffix}:${browserTabId}`,
+            makeTurnItem(threadId, TurnItemId.make(`card:${browserTabId}`), now, {
+              type: "secret_request",
+              runId,
+              nodeId: NodeId.make(`node:${suffix}:rolled-back`),
+              ordinal: 2,
+              status: "waiting",
+              startedAt: now,
+              completedAt: null,
+              label: "GitHub",
+              reason: "Sign in",
+              secretStatus: "pending",
+              ...(browserTabId === undefined ? {} : { browserTabId }),
+            }),
+            now,
+          ),
+        );
+        const shells = [
+          (yield* projectionStore.getShellSnapshot()).threads.find(({ id }) => id === threadId),
+          ProjectionStore.threadShellFromProjection(
+            yield* projectionStore.getThreadProjection(threadId),
+          ),
+        ];
+        assert.deepEqual(
+          shells.map((shell) => shell?.pendingRuntimeRequest?.id ?? null).map(String),
+          browserTabId === undefined ? ["null", "null"] : ["card:tab-1", "card:tab-1"],
+        );
+      }
+    }),
+  );
+
   it.effect("selects the latest waiting secret only from active runs", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

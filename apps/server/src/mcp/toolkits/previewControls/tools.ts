@@ -55,7 +55,7 @@ const PreviewCloseTool = Tool.make("t3_preview_close", {
 const RequestBrowserHelpTool = Tool.make("request_browser_help", {
   ...shared,
   description:
-    "Ask the user to finish something on a browser tab only they can do: sign in, a 2FA code, a captcha, a payment. Shows a card that opens the live tab on their phone and waits until they are done. You cannot see the tab meanwhile. Never ask for a password or code in chat. If it returns `waiting`, call it again with the same `tabId`.",
+    "Ask the user to finish something on a browser tab only they can do: sign in, a 2FA code, a captcha, a payment. Shows a card that opens the live tab on their phone and returns once they are done. You cannot see the tab meanwhile. Never ask for a password or code in chat. If it returns `waiting`, end your turn: a message starts you again when they are done.",
   parameters: OrchestratorMcpBrowserHelpInput,
   success: OrchestratorMcpBrowserHelpResult,
   dependencies: [...shared.dependencies, OrchestratorMcpService.OrchestratorMcpService],

@@ -2574,21 +2574,24 @@ function secretRequestAsPendingInput(
 }
 
 /**
- * A secret card is answered while its agent waits in the run. A link card's
- * agent asked without waiting, so the card waits on the user after its run,
- * until the user writes in the thread again or a later run completes, either of
- * which moves past it. The shell SQL checks the later run in its link queries.
+ * A secret card waits only while its run is live. A browser card also waits after its run, until
+ * the next one, and a link card until the user writes again or a later run completes. The shell
+ * SQL repeats these rules.
  */
 const waitsOnUser = (
   item: OrchestrationV2TurnItem,
   liveRunIds: ReadonlySet<RunId>,
+  latestRunId: RunId | null,
   latestUserAuthoredMessageAt: DateTime.Utc | null,
   latestCompletedRunRequestedAt: DateTime.Utc | null,
 ) =>
   (item.type === "link_request" &&
     linkCardStillAsks(item, latestUserAuthoredMessageAt) &&
     linkCardStillAsks(item, latestCompletedRunRequestedAt)) ||
-  (item.type === "secret_request" && item.runId !== null && liveRunIds.has(item.runId));
+  (item.type === "secret_request" &&
+    item.runId !== null &&
+    (liveRunIds.has(item.runId) ||
+      (item.browserTabId !== undefined && item.runId === latestRunId)));
 
 const linkCardStillAsks = (item: OrchestrationV2TurnItem, movedOnAt: DateTime.Utc | null) =>
   movedOnAt === null || !DateTime.isGreaterThan(movedOnAt, item.startedAt ?? item.updatedAt);
@@ -2671,6 +2674,7 @@ export function threadShellFromProjection(
             waitsOnUser(
               item,
               liveRunIds,
+              latestRun?.id ?? null,
               latestUserAuthoredMessageAt,
               latestCompletedRunRequestedAt,
             ),
@@ -13650,7 +13654,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
-              (
+              COALESCE((
                 SELECT secret.payload_json
                 -- Keep runs outermost and read only live items, so a running run's settled
                 -- history is never fetched. The status IN term must match active_run_idx exactly.
@@ -13665,7 +13669,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND secret.type = 'secret_request' AND secret.status = 'waiting'
                 ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
                 LIMIT 1
-              ) AS pending_secret_request_payload_json,
+              ), (
+                SELECT secret.payload_json
+                FROM orchestration_v2_projection_turn_items secret
+                  INDEXED BY orchestration_v2_projection_turn_items_active_run_idx
+                WHERE secret.thread_id = t.thread_id AND secret.run_id = presented.run_id
+                  AND secret.status IN ('pending', 'running', 'waiting')
+                  AND secret.type = 'secret_request' AND secret.status = 'waiting'
+                  AND json_extract(secret.payload_json, '$.browserTabId') IS NOT NULL
+                ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
+                LIMIT 1
+              )) AS pending_secret_request_payload_json,
               (
                 SELECT link.payload_json
                 FROM orchestration_v2_projection_turn_items link

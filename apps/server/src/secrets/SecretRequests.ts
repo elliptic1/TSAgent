@@ -180,7 +180,11 @@ const make = Effect.gen(function* () {
       return yield* new SecretRequestError({ reason: "already_answered" });
     }
     const run = records.runs.find((candidate) => candidate.id === item.runId);
-    if (run === undefined || ThreadManagementService.isTerminalRunStatus(run.status)) {
+    // A browser card stays open after its run, and answering it starts the next one.
+    if (
+      run === undefined ||
+      (item.browserTabId === undefined && ThreadManagementService.isTerminalRunStatus(run.status))
+    ) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
     // A browser card takes no value, so one an outdated client sends is refused, never stored.

@@ -221,12 +221,12 @@ const TASK_WAKE_EVENTS = [
   { thread: "child", eventType: "runtime-request.updated" },
 ] as const;
 const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
-/** Under the 5 minutes after which Hermes gives up on a tool call. */
-const BROWSER_HELP_CALL_WAIT_MS = 4 * 60 * 1_000;
+/** Hermes gives up on a T3 tool call after 30 seconds, and its config cannot raise that. */
+const BROWSER_HELP_CALL_WAIT_MS = 20 * 1_000;
 const BROWSER_HELP_NOTE: Record<OrchestratorMcpBrowserHelpResult["status"], string> = {
   done: "The user finished. Take a new `preview_snapshot` of the tab and go on.",
   waiting:
-    "The card is still open and the user has not finished. Call `request_browser_help` again now with the same `tabId` to keep waiting. Do not end your turn.",
+    "The card stays open. Do not call this again. End your turn now with one short line saying what you need; a message starts you again when the user is done.",
   declined: "The user chose not to. Say what is blocked and go on without it.",
   cancelled: "The card closed without an answer. Ask again only if it is still needed.",
   timed_out: "No answer in an hour. Say what is blocked and stop.",
@@ -1962,10 +1962,14 @@ const make = Effect.gen(function* () {
   /** Open browser cards by thread and tab. */
   const browserHelp = new Map<
     string,
-    Fiber.Fiber<
-      { readonly status: "saved" | "declined" | "cancelled" | "timed_out" },
-      OrchestratorMcpFailure
-    >
+    {
+      readonly answer: Fiber.Fiber<
+        { readonly status: "saved" | "declined" | "cancelled" | "timed_out" },
+        OrchestratorMcpFailure
+      >;
+      /** Tool calls still waiting for the answer. With none, a message has to deliver it. */
+      calls: number;
+    }
   >();
 
   const requireCapability = (scope: McpInvocationScope) =>
@@ -2068,6 +2072,8 @@ const make = Effect.gen(function* () {
     ask: {
       readonly requestKey: string;
       readonly timeoutMs: number | undefined;
+      /** The agent ends its turn while the card is open, so the run's end does not close it. */
+      readonly outlivesRun?: boolean;
       readonly card: Pick<
         Extract<OrchestrationV2InternalCommand, { readonly type: "secret_request.record" }>,
         "label" | "reason" | "url" | "placeholder" | "delivery" | "fields" | "browserTabId"
@@ -2144,6 +2150,10 @@ const make = Effect.gen(function* () {
                 current.rootNodeId === nodeId
                 ? { kind: "cancelled_in_run" as const }
                 : { kind: "cancelled" as const };
+            }
+            if (ask.outlivesRun === true) {
+              yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+              continue;
             }
             if (
               current === undefined ||
@@ -3576,34 +3586,56 @@ const make = Effect.gen(function* () {
       function* (scope, input, handoff) {
         const { threadId, run } = yield* loadAskingRun(scope, "request_browser_help");
         const key = `${threadId}\u0000${input.tabId}`;
-        // An agent gives up on a tool call long before a person has signed in, so the card outlives
-        // the call and the next call for the same tab joins it.
-        const waiting =
-          browserHelp.get(key) ??
-          (yield* Effect.acquireUseRelease(
+        let help = browserHelp.get(key);
+        if (help === undefined) {
+          const cardKey = yield* requestKey(undefined);
+          const answer = yield* Effect.acquireUseRelease(
             handoff.begin,
             () =>
-              requestKey(undefined).pipe(
-                Effect.flatMap((requestKey) =>
-                  askOnCard(scope, run, {
-                    requestKey,
-                    timeoutMs: MAX_SECRET_REQUEST_TIMEOUT_MS,
-                    card: {
-                      label: input.site,
-                      reason: input.reason,
-                      browserTabId: input.tabId,
-                    },
-                  }),
-                ),
-              ),
+              askOnCard(scope, run, {
+                requestKey: cardKey,
+                timeoutMs: MAX_SECRET_REQUEST_TIMEOUT_MS,
+                outlivesRun: true,
+                card: { label: input.site, reason: input.reason, browserTabId: input.tabId },
+              }),
             () => handoff.end,
           ).pipe(
+            Effect.tap(({ status }) =>
+              status === "saved" && browserHelp.get(key)?.calls === 0
+                ? threadManagement
+                    .dispatch({
+                      type: "message.dispatch",
+                      commandId: CommandId.make(`server:browser-help:${cardKey}`),
+                      threadId,
+                      messageId: MessageId.make(`message:browser-help:${cardKey}`),
+                      text: `I'm done with ${input.site} in the browser. Go on.`,
+                      attachments: [],
+                      dispatchMode: { type: "queue_after_active" },
+                      createdBy: "user",
+                      creationSource: "server",
+                    })
+                    .pipe(Effect.ignore({ log: true }))
+                : Effect.void,
+            ),
             Effect.ensuring(Effect.sync(() => browserHelp.delete(key))),
             Effect.forkIn(serviceScope),
-          ));
-        browserHelp.set(key, waiting);
-        const answered = yield* Fiber.join(waiting).pipe(
-          Effect.timeoutOption(Duration.millis(BROWSER_HELP_CALL_WAIT_MS)),
+          );
+          help = { answer, calls: 0 };
+          browserHelp.set(key, help);
+        }
+        const open = help;
+        const answered = yield* Effect.acquireUseRelease(
+          Effect.sync(() => {
+            open.calls += 1;
+          }),
+          () =>
+            Fiber.join(open.answer).pipe(
+              Effect.timeoutOption(Duration.millis(BROWSER_HELP_CALL_WAIT_MS)),
+            ),
+          () =>
+            Effect.sync(() => {
+              open.calls -= 1;
+            }),
         );
         const status = Option.isNone(answered)
           ? ("waiting" as const)

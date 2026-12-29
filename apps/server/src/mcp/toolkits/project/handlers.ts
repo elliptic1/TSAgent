@@ -5,6 +5,7 @@ import {
   ProjectId,
   trimAsciiWhitespace,
 } from "@t3tools/contracts/baseSchemas";
+import { ASSISTANT_PROVIDER_INSTANCE_ID } from "@t3tools/contracts/assistant";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   linkOriginIsFenced,
@@ -538,16 +539,22 @@ const launchesThread = McpToolAccess.startsThreads(
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
       const projectDefaults = caller === undefined ? projectSettings : undefined;
-      const models = projectDefaults && {
-        settings: projectDefaults,
-        providers: yield* ProviderRegistry.ProviderRegistry.pipe(
-          Effect.flatMap((registry) => registry.getProviders),
-        ),
-      };
+      // The Assistant hands work to a coding agent, so its own model is not passed on.
+      const inheritedSelection =
+        caller?.modelSelection.instanceId === ASSISTANT_PROVIDER_INSTANCE_ID
+          ? undefined
+          : caller?.modelSelection;
+      const models = inheritedSelection === undefined &&
+        projectSettings !== undefined && {
+          settings: projectSettings,
+          providers: yield* ProviderRegistry.ProviderRegistry.pipe(
+            Effect.flatMap((registry) => registry.getProviders),
+          ),
+        };
       const resolvedSelection =
         launchedModel ??
         validatedModelSelection ??
-        caller?.modelSelection ??
+        inheritedSelection ??
         (models
           ? resolveNewThreadModelSelection({
               defaultSelection: replaceHiddenModel(
@@ -565,7 +572,7 @@ const launchesThread = McpToolAccess.startsThreads(
               now: DateTime.toEpochMillis(yield* DateTime.now),
             }).selection
           : null) ??
-        undefined;
+        caller?.modelSelection;
       if (resolvedSelection === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -576,7 +583,7 @@ const launchesThread = McpToolAccess.startsThreads(
       const modelSelection =
         !replaying &&
         OrchestrationMcp.isAgentCaller(scope) &&
-        (validatedModelSelection !== undefined || caller === undefined)
+        (validatedModelSelection !== undefined || inheritedSelection === undefined)
           ? OrchestrationMcp.agentStartedSelection(
               resolvedSelection,
               yield* (yield* ProviderRegistry.ProviderRegistry).getProviders,
