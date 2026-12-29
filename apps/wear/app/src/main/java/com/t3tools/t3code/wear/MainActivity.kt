@@ -487,6 +487,7 @@ private fun ThreadScreen(
     var listenOnOpen by rememberSaveable { mutableStateOf(handsFreePrefs != null) }
     var sendWhenReady by rememberSaveable { mutableStateOf(false) }
     var awaitingReply by remember { mutableStateOf(false) }
+    var sends by remember { mutableIntStateOf(0) }
     var lastSpokenKey by remember { mutableStateOf<String?>(null) }
     val speaker = remember { if (handsFreePrefs != null) ReplySpeaker(context.applicationContext) else null }
     DisposableEffect(speaker) { onDispose { speaker?.close() } }
@@ -529,8 +530,9 @@ private fun ThreadScreen(
         }
     }
 
-    PollWhileResumed(keys = listOf(threadId), minActiveState = Lifecycle.State.STARTED, interval = {
-        if (status == ThreadStatus.Working) 3000L else 15000L
+    // Each send restarts polling, so the reply does not wait out the idle interval.
+    PollWhileResumed(keys = listOf(threadId, sends), minActiveState = Lifecycle.State.STARTED, interval = {
+        if (status == ThreadStatus.Working || awaitingReply) 3000L else 15000L
     }, load = load)
 
     fun send(text: String) {
@@ -542,6 +544,7 @@ private fun ThreadScreen(
                 val previousReply = latestReply(items)?.key
                 api.send(threadId, text, s, busy = status == ThreadStatus.Working)
                 draft = null; status = ThreadStatus.Working
+                sends++
                 if (speaker != null) {
                     lastSpokenKey = previousReply
                     awaitingReply = true
