@@ -15,6 +15,8 @@ interface Brand {
   readonly replace: ReadonlyArray<readonly [string, string]>;
   readonly keep: ReadonlyArray<string>;
   readonly forbidden: ReadonlyArray<string>;
+  /** Minified code has variables called T3, so built files are searched for the name in prose only. */
+  readonly forbiddenBuilt: ReadonlyArray<string>;
   readonly watch: ReadonlyArray<string>;
   readonly include: ReadonlyArray<string>;
   readonly exclude: ReadonlyArray<string>;
@@ -32,9 +34,12 @@ const fill = (template: string) =>
     if (value === undefined) throw new Error(`brand.json: no name called "${name}"`);
     return value;
   });
-const rules = brand.replace.map(([pattern, to]) => [new RegExp(pattern, "g"), fill(to)] as const);
+// In source a name can directly follow a written-out escape ("…\nT3 threads"), where `\b` sees no boundary.
+const pattern = (source: string) =>
+  new RegExp(source.replace(/\\b(?=[A-Z])/g, String.raw`(?:\b|(?<=\\[nrt]))`), "g");
+const rules = brand.replace.map(([source, to]) => [pattern(source), fill(to)] as const);
 const BINARY =
-  /\.(png|jpe?g|gif|webp|ico|icns|pdf|ttf|otf|woff2?|mp[34]|wav|zip|gz|jar|keystore)$/i;
+  /\.(png|jpe?g|gif|webp|ico|icns|pdf|ttf|otf|woff2?|mp[34]|wav|zip|gz|zst|br|jar|keystore|map)$/i;
 
 /** `keep` entries survive untouched: other products' names, and paths the installed apps already use. */
 function mask(text: string): string {
@@ -191,7 +196,8 @@ function check(root: string, paths: ReadonlyArray<string>): void {
     paths.length > 0
       ? paths.flatMap((path) => walk(NodePath.resolve(path)))
       : trackedFiles(root, true).map((file) => NodePath.join(root, file));
-  const forbidden = new RegExp(brand.forbidden.join("|"), "g");
+  const patterns = paths.length > 0 ? brand.forbiddenBuilt : brand.forbidden;
+  const forbidden = pattern(patterns.join("|"));
   const watch = brand.watch.map((pattern) => [pattern, new RegExp(pattern, "g")] as const);
   const watched = new Map<string, number>();
   const leaks: Array<string> = [];
@@ -215,7 +221,7 @@ function check(root: string, paths: ReadonlyArray<string>): void {
   }
   for (const [pattern, count] of watched) console.log(`brand: note: ${count} × ${pattern}`);
   if (total === 0) {
-    console.log(`brand: clean, ${files.length} files hold none of ${brand.forbidden.join(" ")}`);
+    console.log(`brand: clean, ${files.length} files hold none of ${patterns.join(" ")}`);
     return;
   }
   console.error(leaks.join("\n"));
@@ -231,6 +237,10 @@ function selftest(): void {
   );
   NodeAssert.equal(rebrand("Ask Hermes about T3's threads"), "Ask TS Agent about TS's threads");
   NodeAssert.equal(rebrand("Link T3 Chat to T3 Code"), "Link T3 Chat to TS Code");
+  NodeAssert.equal(
+    rebrand(String.raw`"List\nListed\nT3 threads"`),
+    String.raw`"List\nListed\nTS threads"`,
+  );
   const untouched =
     "T3CODE_HOME ~/.t3 t3.codes com.t3tools.t3code T3Wordmark HermesInternal hermes acp";
   NodeAssert.equal(rebrand(untouched), untouched);

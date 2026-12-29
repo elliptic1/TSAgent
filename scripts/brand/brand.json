@@ -27,6 +27,11 @@
     "Metro/Hermes"
   ],
   "forbidden": ["\\bT3\\b", "\\bHermes\\b"],
+  "forbiddenBuilt": [
+    "\\bT3(?= (?!in\\b|instanceof\\b|of\\b|as\\b)[A-Za-z]|['’]s\\b)",
+    "(?<=[a-z] )T3(?=[\"'])",
+    "\\bHermes\\b"
+  ],
   "watch": ["t3\\.codes", "npx t3\\b", "\\.t3\\b", "com\\.t3tools"],
   "include": ["apps/", "packages/", "scripts/", "native/", "packaging/", "docs/user/"],
   "exclude": [
