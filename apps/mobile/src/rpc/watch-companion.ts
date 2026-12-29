@@ -39,6 +39,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { watchHistory, watchThread, watchThreads } from "./watch-payload";
 import { appAtomRegistry } from "../state/atom-registry";
 import { environmentShell } from "../state/shell";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
@@ -206,7 +207,7 @@ const requestCommand = createRuntimeCommand(connectionAtomRuntime, {
             })),
           ),
           threads: available.flatMap(({ entry, snapshot }) =>
-            snapshot.threads.map((thread) => ({
+            watchThreads(snapshot.threads).map((thread) => ({
               id: thread.id,
               environmentId: entry.target.environmentId,
               title: thread.title,
@@ -279,19 +280,23 @@ const requestCommand = createRuntimeCommand(connectionAtomRuntime, {
               RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
             );
             if (request.cursor)
-              return yield* ThreadHistoryHttp.fetchEnvironmentThreadHistoryPage({
+              return watchHistory(
+                yield* ThreadHistoryHttp.fetchEnvironmentThreadHistoryPage({
+                  prepared,
+                  threadId: request.threadId,
+                  cursor: request.cursor,
+                  signer,
+                  remoteAuthorization: authorization,
+                }),
+              );
+            return watchThread(
+              yield* BoundedThreadSnapshotLoader.fetchEnvironmentBoundedThreadSnapshot({
                 prepared,
                 threadId: request.threadId,
-                cursor: request.cursor,
                 signer,
                 remoteAuthorization: authorization,
-              });
-            return yield* BoundedThreadSnapshotLoader.fetchEnvironmentBoundedThreadSnapshot({
-              prepared,
-              threadId: request.threadId,
-              signer,
-              remoteAuthorization: authorization,
-            });
+              }),
+            );
           }),
         );
       }
