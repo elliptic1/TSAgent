@@ -1042,7 +1042,7 @@ private fun MessageBubble(message: ChatMessage) {
         contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Text(
-            message.text,
+            message.text.trim(),
             style = MaterialTheme.typography.bodyMedium,
             color = if (fromUser) scheme.onPrimaryContainer else scheme.onSurface,
             modifier = Modifier
