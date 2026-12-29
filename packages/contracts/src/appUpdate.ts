@@ -3,6 +3,7 @@ import { NonNegativeInt, ThreadId } from "./baseSchemas.ts";
 
 /** Threads the mobile app's update button starts. */
 export const APP_UPDATE_THREAD_PREFIX = "app-update:";
+export const isAppUpdateThreadId = (id: string) => id.startsWith(APP_UPDATE_THREAD_PREFIX);
 
 export const AppUpdateBuild = Schema.Struct({
   /** Changes whenever the APK's bytes can. */
