@@ -52,6 +52,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "select",
   "drag",
   "handoff",
+  "signIn",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -453,6 +454,22 @@ export type PreviewAutomationAction = keyof typeof PreviewAutomationActInputs;
 /** `active` keeps a tab from agents while the user signs in on it. */
 export const PreviewAutomationHandoffInput = Schema.Struct({ active: Schema.Boolean });
 export type PreviewAutomationHandoffInput = typeof PreviewAutomationHandoffInput.Type;
+
+/** Server-internal, never an agent's input. Without `login` it only says where the login form is. */
+export interface PreviewAutomationSignInInput {
+  readonly login?: {
+    readonly origin: string;
+    readonly username: string;
+    readonly password: string;
+  };
+}
+/**
+ * `submitted`: the form is gone. `refused`: it is still there, now emptied. `code`: the site wants
+ * a one-time code. `challenge`: a captcha is in the way. `missing`: no login form here.
+ */
+export type PreviewAutomationSignInResult =
+  | { readonly step: "form"; readonly origin: string; readonly asksUsername: boolean }
+  | { readonly step: "submitted" | "refused" | "code" | "challenge" | "missing" };
 
 /** One flat shape for every page action. The server decodes it with the action's strict input. */
 export const PreviewAutomationActInput = Schema.Struct({

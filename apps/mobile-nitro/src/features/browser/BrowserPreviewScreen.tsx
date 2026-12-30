@@ -82,6 +82,7 @@ export function BrowserPreviewScreen(props?: {
     setSelectedTabId(next);
     if (inspector === undefined) navigation.setParams({ tabId: next });
   };
+  const askedForControl = useRef(false);
   const live = (focused && foreground) || pictureInPicture.active;
   const ready = streaming && canControl;
   const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
@@ -176,7 +177,19 @@ export function BrowserPreviewScreen(props?: {
             background={theme.sheet}
             onPictureInPicture={onPictureInPicture}
             onStreamingChange={setStreaming}
-            onControl={(control) => setCanControl(control?.controller === "you")}
+            onControl={(control) => {
+              setCanControl(control?.controller === "you");
+              if (control === null) askedForControl.current = false;
+              else if (
+                inspector === undefined &&
+                routeParams.takeControl === true &&
+                control.canOperate &&
+                !askedForControl.current
+              ) {
+                askedForControl.current = true;
+                if (control.controller !== "you") command({ type: "takeControl" });
+              }
+            }}
           />
         ) : (
           <View layout={{ flex: 1 }} />
@@ -192,11 +205,12 @@ export function BrowserPreviewScreen(props?: {
 
 export function useOpenBrowserPreview(environmentId: EnvironmentId, threadId: ThreadId) {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  return (tabId?: string) =>
+  return (tabId?: string, options?: { readonly takeControl: boolean }) =>
     navigation.push("ThreadBrowserPreview", {
       environmentId,
       threadId,
       ...(tabId === undefined ? {} : { tabId }),
+      ...options,
     });
 }
 

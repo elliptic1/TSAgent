@@ -4,6 +4,8 @@ import {
   OrchestratorMcpBrowserHelpInput,
   OrchestratorMcpBrowserHelpResult,
   OrchestratorMcpFailure,
+  OrchestratorMcpSignInInput,
+  OrchestratorMcpSignInResult,
 } from "@t3tools/contracts/orchestratorMcp";
 import { PreviewListResult, PreviewTabId } from "@t3tools/contracts/preview";
 import { PreviewAutomationError } from "@t3tools/contracts/previewAutomation";
@@ -13,6 +15,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PreviewManager from "../../../preview/Manager.ts";
+import * as LoginVault from "../../../secrets/LoginVault.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -55,16 +58,32 @@ const PreviewCloseTool = Tool.make("t3_preview_close", {
 const RequestBrowserHelpTool = Tool.make("request_browser_help", {
   ...shared,
   description:
-    "Ask the user to finish something on a browser tab only they can do: sign in, a 2FA code, a captcha, a payment. Shows a card that opens the live tab on their phone and returns once they are done. You cannot see the tab meanwhile. Never ask for a password or code in chat. If it returns `waiting`, end your turn: a message starts you again when they are done.",
+    "Ask the user to finish something on a browser tab only they can do: SSO, a passkey, a 2FA code, a captcha, a payment. For a username and password use `sign_in`. Shows a card that opens the live tab on their device and returns once they are done. You cannot see the tab meanwhile. Never ask for a password or code in chat. If it returns `waiting`, end your turn: a message starts you again when they are done.",
   parameters: OrchestratorMcpBrowserHelpInput,
   success: OrchestratorMcpBrowserHelpResult,
   dependencies: [...shared.dependencies, OrchestratorMcpService.OrchestratorMcpService],
 })
-  .annotate(Tool.Title, "Ask the user to sign in")
+  .annotate(Tool.Title, "Hand the browser to the user")
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.assistantOnly);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const SignInTool = Tool.make("sign_in", {
+  ...shared,
+  description:
+    "Sign in on a `preview_*` tab that shows a login form. Uses the login the user saved for that site, else shows them a private card, types the login into the page and sends it. You never see it. Call it as soon as a page needs a login: never type one yourself, ask for one in chat or use `request_secret` for it. A code or captcha that follows is handed to the user too. If it returns `waiting`, end your turn: a message starts you again.",
+  parameters: OrchestratorMcpSignInInput,
+  success: OrchestratorMcpSignInResult,
+  dependencies: [
+    ...shared.dependencies,
+    OrchestratorMcpService.OrchestratorMcpService,
+    LoginVault.LoginVault,
+  ],
+})
+  .annotate(Tool.Title, "Sign in to a site")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 export const PreviewControlsToolkit = Toolkit.make(
   PreviewListTool,
   PreviewCloseTool,
   RequestBrowserHelpTool,
+  SignInTool,
 );

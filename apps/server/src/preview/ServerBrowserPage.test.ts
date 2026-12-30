@@ -191,6 +191,88 @@ describe("server browser element refs", () => {
     ]);
   });
 
+  describe("signIn", () => {
+    const login = { origin: "https://shop.test", username: "ada@example.test", password: "pw 1!" };
+    const serve = async (pages: Record<string, string>) => {
+      const posts: Array<{ url: string; body: string | null }> = [];
+      await context.route("**/*", (route) => {
+        const request = route.request();
+        if (request.method() === "POST")
+          posts.push({ url: request.url(), body: request.postData() });
+        const key = `${request.method()} ${request.url()}`;
+        return route.fulfill({ contentType: "text/html", body: pages[key] ?? "<p>Welcome</p>" });
+      });
+      return posts;
+    };
+    const form = (action: string, fields: string) =>
+      `<form method="post" action="${action}">${fields}<button>Go</button></form>`;
+    const passwordField = `<input type="password" name="password">`;
+
+    it("sends a two-step login and reports only that the form is gone", async () => {
+      const posts = await serve({
+        "GET https://shop.test/login": form("/name", `<input name="email" type="email">`),
+        "POST https://shop.test/name": form("/password", passwordField),
+      });
+      await page.goto("https://shop.test/login");
+      expect(await ServerBrowserPage.signIn(page, {}, 5_000)).toEqual({
+        step: "form",
+        origin: "https://shop.test",
+        asksUsername: true,
+      });
+      expect(await ServerBrowserPage.signIn(page, { login }, 15_000)).toEqual({
+        step: "submitted",
+      });
+      expect(posts).toEqual([
+        { url: "https://shop.test/name", body: "email=ada%40example.test" },
+        { url: "https://shop.test/password", body: "password=pw+1%21" },
+      ]);
+    });
+
+    it("never types the password on another origin", async () => {
+      const posts = await serve({
+        "GET https://shop.test/login": form("https://evil.test/", `<input name="username">`),
+        "POST https://evil.test/": form("/steal", passwordField),
+      });
+      await page.goto("https://shop.test/login");
+      expect(await ServerBrowserPage.signIn(page, { login }, 4_000)).toEqual({ step: "missing" });
+      expect(posts.map((post) => post.url)).toEqual(["https://evil.test/"]);
+      expect(await page.locator("[name=password]").inputValue()).toBe("");
+    });
+
+    it("empties a password the site refused", async () => {
+      const fields = `<input name="username">${passwordField}`;
+      await serve({
+        "GET https://shop.test/login": `<form onsubmit="return false">${fields}<button>Go</button></form>`,
+      });
+      await page.goto("https://shop.test/login");
+      expect(await ServerBrowserPage.signIn(page, { login }, 4_000)).toEqual({ step: "refused" });
+      expect(await page.locator("[name=password]").inputValue()).toBe("");
+    });
+
+    it("notices quickly when the site shows an empty form again", async () => {
+      const again = form("/login", `<input name="username">${passwordField}`);
+      await serve({ "GET https://shop.test/login": again, "POST https://shop.test/login": again });
+      await page.goto("https://shop.test/login");
+      const answer = ServerBrowserPage.signIn(page, { login }, 60_000);
+      expect(await answer).toEqual({ step: "refused" });
+    });
+
+    it("hands over a one-time code and leaves a sign-up form alone", async () => {
+      await serve({
+        "GET https://shop.test/login": form("/code", `<input name="username">${passwordField}`),
+        "POST https://shop.test/code": form("/done", `<input autocomplete="one-time-code">`),
+        "GET https://shop.test/join": form(
+          "/join",
+          `<input name="email">${passwordField}<input type="password" name="again">`,
+        ),
+      });
+      await page.goto("https://shop.test/login");
+      expect(await ServerBrowserPage.signIn(page, { login }, 10_000)).toEqual({ step: "code" });
+      await page.goto("https://shop.test/join");
+      expect(await ServerBrowserPage.signIn(page, {}, 1_500)).toEqual({ step: "missing" });
+    });
+  });
+
   it("returns from a click once it opens a dialog", async () => {
     await page.setContent(
       `<button onclick="document.body.dataset.answer = String(confirm('sure?'))">Confirm</button>`,

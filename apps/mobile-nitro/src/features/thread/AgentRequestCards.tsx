@@ -20,6 +20,7 @@ import {
   secretRequestReasonLinks,
   secretRequestReference,
   configuredSecretSources,
+  signInCardText,
   type SecretRequestItem,
   type SecretRequestReply,
   type SecretRequestSource,
@@ -63,6 +64,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
+import { useOpenBrowserPreview } from "../browser/BrowserPreviewScreen.tsx";
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
 import {
@@ -203,6 +205,7 @@ function PendingBrowserHelp(props: {
 }) {
   const m = useMessages();
   const { item } = props;
+  const openBrowser = useOpenBrowserPreview(props.environmentId, item.threadId);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = async (type: "done" | "decline") => {
@@ -225,8 +228,15 @@ function PendingBrowserHelp(props: {
       <RequestTitle title={m(msg`${{ site: item.label }} needs you`)} detail={item.reason} />
       <RequestError message={error} />
       <Button
-        label={m(msg("I’m done"))}
+        label={m(msg("Open browser"))}
         tone="primary"
+        fullWidth
+        disabled={submitting}
+        onPress={() => openBrowser(item.browserTabId, { takeControl: true })}
+      />
+      <Button
+        label={m(msg("I’m done"))}
+        tone="secondary"
         fullWidth
         disabled={submitting}
         onPress={() => void send("done")}
@@ -284,7 +294,12 @@ function PendingSecretRequest(props: {
   const privacyNote = secretRequestPrivacyNote(item, m);
   const link = secretRequestLink(item);
   const { url } = item;
-  const alertTitle = withTextDirectionMark(item.label);
+  const signIn = item.signIn === undefined ? null : { ...item, signIn: item.signIn };
+  const signInText = signIn === null ? null : signInCardText(signIn, m);
+  const canRemember = signIn?.signIn.canSave === true;
+  const [remember, setRemember] = useState(true);
+  const title = signInText?.title ?? item.label;
+  const alertTitle = withTextDirectionMark(title);
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -359,11 +374,12 @@ function PendingSecretRequest(props: {
             secure: input.secret,
           };
         }),
-        confirmText: mNow(msg("Save securely")),
+        confirmText: signInText?.submit ?? mNow(msg("Save securely")),
       });
       if (typed === undefined) return;
       await send({
         type: "save",
+        ...(canRemember ? { remember } : {}),
         values: Object.fromEntries(inputs.map((input, index) => [input.key, typed[index] ?? ""])),
       });
     });
@@ -380,8 +396,10 @@ function PendingSecretRequest(props: {
   return (
     <Card>
       <RequestTitle
-        title={item.label}
-        detail={item.reason}
+        title={title}
+        detail={
+          signInText?.problem == null ? item.reason : `${item.reason}\n\n${signInText.problem}`
+        }
         // A reason without a link gets no menu.
         detailLinks={
           item.reason.includes("://") ? () => secretRequestReasonLinks(item.reason) : undefined
@@ -442,10 +460,34 @@ function PendingSecretRequest(props: {
           }}
         />
       )}
+      {signInText !== null && canRemember ? (
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
+          <View layout={{ flex: 1 }}>
+            <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
+              {signInText.save}
+            </Text>
+            <Text fontSize={12} color={theme.muted}>
+              {signInText.saveDetail}
+            </Text>
+          </View>
+          <Switch
+            value={remember}
+            disabled={submitting}
+            accessibilityTitle={signInText.save}
+            onChange={setRemember}
+          />
+        </View>
+      ) : null}
       <RequestError message={error} />
       {source === null ? (
         <Button
-          label={multiple ? m(msg("Enter values securely")) : m(msg("Enter securely"))}
+          label={
+            signInText !== null
+              ? m(msg("Enter login"))
+              : multiple
+                ? m(msg("Enter values securely"))
+                : m(msg("Enter securely"))
+          }
           icon="lock"
           tone="primary"
           fullWidth
@@ -461,6 +503,15 @@ function PendingSecretRequest(props: {
           onPress={() => void saveReference()}
         />
       )}
+      {signInText !== null ? (
+        <Button
+          label={signInText.takeOver}
+          tone="secondary"
+          fullWidth
+          disabled={submitting}
+          onPress={() => void guarded(() => send({ type: "takeOver" }))}
+        />
+      ) : null}
       <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View
           layout={{ flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 }}
@@ -477,7 +528,9 @@ function PendingSecretRequest(props: {
           />
         </View>
         <Button
-          label={m(msg({ context: "verb, refuses the secret request" })`Decline`)}
+          label={
+            signInText?.decline ?? m(msg({ context: "verb, refuses the secret request" })`Decline`)
+          }
           tone="text"
           compact
           disabled={submitting}

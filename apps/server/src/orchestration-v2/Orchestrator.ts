@@ -14113,6 +14113,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
             ...(command.fields === undefined ? {} : { fields: command.fields }),
             ...(command.browserTabId === undefined ? {} : { browserTabId: command.browserTabId }),
+            ...(command.signIn === undefined ? {} : { signIn: command.signIn }),
             secretStatus: command.secretStatus,
           };
       if (

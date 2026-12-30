@@ -9,6 +9,7 @@ import {
   secretRequestReference,
   configuredSecretSources,
   secretRequestValue,
+  signInCardText,
   type SecretRequestItem,
   type SecretRequestReply,
   type SecretRequestSource,
@@ -45,6 +46,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { BrowserHelpCard } from "./BrowserHelpCard";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
@@ -141,6 +143,11 @@ function PendingSecretRequestForm(props: {
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [reference, setReference] = useState("");
+  const signIn = item.signIn === undefined ? null : { ...item, signIn: item.signIn };
+  const signInText = signIn === null ? null : signInCardText(signIn, m);
+  const canRemember = signIn?.signIn.canSave === true;
+  const [remember, setRemember] = useState(true);
+  const title = signInText?.title ?? item.label;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Submit then a tap can both run before a re-render; this guard is synchronous.
@@ -193,7 +200,7 @@ function PendingSecretRequestForm(props: {
   };
   const save = (typed: Readonly<Record<string, string>>) => {
     if (source === null) {
-      void send({ type: "save", values: typed });
+      void send({ type: "save", values: typed, ...(canRemember ? { remember } : {}) });
     } else if (secretRequestReference(source, reference) === undefined) {
       setError(source.invalidReferenceMessage);
     } else {
@@ -211,10 +218,10 @@ function PendingSecretRequestForm(props: {
       <View className="gap-1">
         <Text
           className="font-t3-bold text-base text-foreground"
-          numberOfLines={1}
-          style={{ writingDirection: textDirection(item.label) }}
+          numberOfLines={signIn === null ? 1 : 2}
+          style={{ writingDirection: textDirection(title) }}
         >
-          {withTextDirectionMark(item.label)}
+          {withTextDirectionMark(title)}
         </Text>
         {item.reason.trim() ? (
           <Text
@@ -226,6 +233,11 @@ function PendingSecretRequestForm(props: {
           </Text>
         ) : null}
       </View>
+      {signInText?.problem != null ? (
+        <Text accessibilityLiveRegion="polite" className="font-sans text-sm text-foreground">
+          {signInText.problem}
+        </Text>
+      ) : null}
       {link !== null ? (
         <View className="gap-1.5">
           <Button
@@ -337,19 +349,42 @@ function PendingSecretRequestForm(props: {
           {error}
         </Text>
       ) : null}
+      {signInText !== null && canRemember ? (
+        <View className="min-h-11 flex-row items-center gap-3">
+          <View className="flex-1">
+            <Text className="font-t3-medium text-sm text-foreground">{signInText.save}</Text>
+            <Text className="font-sans text-xs text-foreground-muted">{signInText.saveDetail}</Text>
+          </View>
+          <ThemedSwitch
+            accessibilityLabel={signInText.save}
+            value={remember}
+            disabled={submitting}
+            onValueChange={setRemember}
+          />
+        </View>
+      ) : null}
       <Button
-        label={gt`Save securely`}
+        label={signInText?.submit ?? gt`Save securely`}
         tone="primary"
         fullWidth
         disabled={submitting || !canSave}
         onPress={() => save(values)}
       />
+      {signInText !== null ? (
+        <Button
+          label={signInText.takeOver}
+          tone="secondary"
+          fullWidth
+          disabled={submitting}
+          onPress={() => void send({ type: "takeOver" })}
+        />
+      ) : null}
       <View className="flex-row items-center justify-between gap-2">
         <Pressable
           accessibilityRole="button"
           className="min-h-11 flex-1 flex-row items-center gap-1.5"
           onPress={() =>
-            Dialog.alert(withTextDirectionMark(item.label), secretRequestPrivacyNote(item, m))
+            Dialog.alert(withTextDirectionMark(title), secretRequestPrivacyNote(item, m))
           }
         >
           <SymbolView
@@ -363,7 +398,9 @@ function PendingSecretRequestForm(props: {
           </Text>
         </Pressable>
         <Button
-          label={gt({ context: "verb, refuses the secret request" })`Decline`}
+          label={
+            signInText?.decline ?? gt({ context: "verb, refuses the secret request" })`Decline`
+          }
           tone="text"
           disabled={submitting}
           onPress={() => void send({ type: "decline" })}

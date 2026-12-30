@@ -181,6 +181,8 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
     readonly tabId?: string;
+    /** The user came to act on the page, so they skip the Take control button. */
+    readonly takeControl?: boolean;
   };
   /** The thread's interactive iOS Simulator / Android Emulator streams. */
   ThreadDevicePreview: {

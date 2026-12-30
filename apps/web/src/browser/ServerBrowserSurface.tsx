@@ -47,6 +47,7 @@ import { cn } from "~/lib/utils";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { observeResize } from "~/lib/observeResize";
 import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
+import { offerBrowserControl } from "./browserControlRequest";
 
 export interface ServerBrowserHandle {
   readonly navigate: (url: string) => void;
@@ -541,6 +542,7 @@ export function ServerBrowserSurface(props: {
     )
       return;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let withdrawControl: (() => void) | null = null;
     const painter = createPreviewFramePainter(canvas, () => {
       if (hasFrameRef.current) return;
       hasFrameRef.current = true;
@@ -588,6 +590,16 @@ export function ServerBrowserSurface(props: {
           viewportChanged(viewport);
         },
         onControl: (next) => {
+          if (next.canOperate)
+            withdrawControl ??= offerBrowserControl(tabId, {
+              take: () => {
+                if (controlRef.current?.controller !== "you") client.send({ type: "takeControl" });
+              },
+              release: () => {
+                if (controlRef.current?.controller === "you")
+                  client.send({ type: "releaseControl" });
+              },
+            });
           const previous = controlRef.current;
           controlRef.current = next;
           setControl(next);
@@ -628,6 +640,8 @@ export function ServerBrowserSurface(props: {
             return;
           }
           syncNoFrameTimer(true);
+          withdrawControl?.();
+          withdrawControl = null;
           setFileChooser(null);
           controlRef.current = null;
           setControl(null);
@@ -653,6 +667,7 @@ export function ServerBrowserSurface(props: {
     clientRef.current = client;
     return () => {
       painter.stop();
+      withdrawControl?.();
       connectedRef.current = false;
       syncNoFrameTimer(true);
       if (refreshTimer !== null) clearTimeout(refreshTimer);

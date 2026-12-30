@@ -2239,6 +2239,23 @@ export const OrchestrationV2SecretRequestField = Schema.Struct({
 });
 export type OrchestrationV2SecretRequestField = typeof OrchestrationV2SecretRequestField.Type;
 
+/**
+ * A sign-in card: the server types the answer into the page at `origin`, which it read from the
+ * tab itself, so the card never repeats an address an agent made up. The agent never gets it.
+ */
+export const OrchestrationV2SecretRequestSignIn = Schema.Struct({
+  origin: TrimmedNonEmptyString,
+  /** The server has a vault to keep the login in. */
+  canSave: Schema.Boolean,
+  /** The login the site just refused, so the card asks again. */
+  refused: Schema.optional(Schema.Literals(["saved", "typed"])),
+  /** The user asked to keep this login for next time. */
+  remember: Schema.optional(Schema.Boolean),
+  /** The user chose to sign in on the page themselves. */
+  takeOver: Schema.optional(Schema.Boolean),
+});
+export type OrchestrationV2SecretRequestSignIn = typeof OrchestrationV2SecretRequestSignIn.Type;
+
 const OrchestrationV2SecretRequestFields = {
   type: Schema.Literal("secret_request"),
   label: TrimmedNonEmptyString,
@@ -2249,6 +2266,7 @@ const OrchestrationV2SecretRequestFields = {
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
   /** The user signs in on this browser tab themselves; nothing is typed in the card or stored. */
   browserTabId: Schema.optional(TrimmedNonEmptyString),
+  signIn: Schema.optional(OrchestrationV2SecretRequestSignIn),
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
 
@@ -4588,6 +4606,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     browserTabId: Schema.optional(TrimmedNonEmptyString),
+    signIn: Schema.optional(OrchestrationV2SecretRequestSignIn),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */

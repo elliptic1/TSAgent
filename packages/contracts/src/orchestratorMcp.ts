@@ -1259,6 +1259,37 @@ export const OrchestratorMcpBrowserHelpResult = Schema.Struct({
 });
 export type OrchestratorMcpBrowserHelpResult = typeof OrchestratorMcpBrowserHelpResult.Type;
 
+export const OrchestratorMcpSignInInput = Schema.Struct({
+  tabId: TrimmedNonEmptyString.annotate({
+    description: "The `preview_*` tab showing the login form.",
+  }),
+  reason: TrimmedNonEmptyString.annotate({
+    description: "One short sentence for the user: why you need to be signed in.",
+  }),
+  useSaved: Schema.optional(Schema.Boolean).annotate({
+    description: "false asks for another login even when one is saved. Default true.",
+  }),
+});
+export type OrchestratorMcpSignInInput = typeof OrchestratorMcpSignInInput.Type;
+
+export const OrchestratorMcpSignInResult = Schema.Struct({
+  status: Schema.Literals([
+    "submitted",
+    "done",
+    "waiting",
+    "no_login_form",
+    "refused",
+    "declined",
+    "cancelled",
+    "timed_out",
+  ]),
+  origin: Schema.optional(Schema.String),
+  usedSavedLogin: Schema.optional(Schema.Boolean),
+  savedForNextTime: Schema.optional(Schema.Boolean),
+  note: Schema.String,
+});
+export type OrchestratorMcpSignInResult = typeof OrchestratorMcpSignInResult.Type;
+
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({
     description:

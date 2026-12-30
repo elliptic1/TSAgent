@@ -2574,7 +2574,7 @@ function secretRequestAsPendingInput(
 }
 
 /**
- * A secret card waits only while its run is live. A browser card also waits after its run, until
+ * A secret card waits only while its run is live. A browser or sign-in card also waits after it, until
  * the next one, and a link card until the user writes again or a later run completes. The shell
  * SQL repeats these rules.
  */
@@ -2591,7 +2591,8 @@ const waitsOnUser = (
   (item.type === "secret_request" &&
     item.runId !== null &&
     (liveRunIds.has(item.runId) ||
-      (item.browserTabId !== undefined && item.runId === latestRunId)));
+      ((item.browserTabId !== undefined || item.signIn !== undefined) &&
+        item.runId === latestRunId)));
 
 const linkCardStillAsks = (item: OrchestrationV2TurnItem, movedOnAt: DateTime.Utc | null) =>
   movedOnAt === null || !DateTime.isGreaterThan(movedOnAt, item.startedAt ?? item.updatedAt);
@@ -13676,7 +13677,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE secret.thread_id = t.thread_id AND secret.run_id = presented.run_id
                   AND secret.status IN ('pending', 'running', 'waiting')
                   AND secret.type = 'secret_request' AND secret.status = 'waiting'
-                  AND json_extract(secret.payload_json, '$.browserTabId') IS NOT NULL
+                  AND COALESCE(
+                    json_extract(secret.payload_json, '$.browserTabId'),
+                    json_extract(secret.payload_json, '$.signIn.origin')
+                  ) IS NOT NULL
                 ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
                 LIMIT 1
               )) AS pending_secret_request_payload_json,

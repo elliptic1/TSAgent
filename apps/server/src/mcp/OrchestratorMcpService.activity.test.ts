@@ -44,6 +44,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -1561,6 +1562,104 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           "message.dispatch",
         ]);
       }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("signIn reuses a saved login and asks again, privately, once the site refuses it", () =>
+    Effect.gen(function* () {
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+      const projection = () => {
+        const card = dispatched.findLast((command) => command.type === "secret_request.record");
+        return makeProjection(shell, {
+          runs: [
+            makeRun({
+              id: activeRunId,
+              ordinal: 1,
+              status: "running",
+              rootNodeId: NodeId.make("node-mcp-sign-in"),
+              activeAttemptId: RunAttemptId.make("attempt-mcp-sign-in"),
+            }),
+          ],
+          turnItems:
+            card?.type === "secret_request.record"
+              ? [
+                  {
+                    ...makeSecretRequestItem({
+                      id: card.turnItemId,
+                      threadId: parentThreadId,
+                      runId: activeRunId,
+                      secretStatus: "saved",
+                    }),
+                    signIn: { origin: "https://shop.test", canSave: true, remember: true },
+                  } as OrchestrationV2TurnItem,
+                ]
+              : [],
+        });
+      };
+      const typed: Array<unknown> = [];
+      const kept: Array<unknown> = [];
+      const page: OrchestratorMcpService.SignInPage = {
+        run: (login) =>
+          Effect.sync(() => {
+            if (login === undefined)
+              return { step: "form", origin: "https://shop.test", asksUsername: true } as const;
+            typed.push(login);
+            return { step: login.password === "old" ? "refused" : "submitted" } as const;
+          }),
+        handoff: { begin: Effect.void, end: Effect.void },
+        vault: {
+          available: Effect.succeed(true),
+          find: () => Effect.succeedSome({ username: "ada@shop.test", password: "old" }),
+          save: (origin, login) => Effect.sync(() => void kept.push({ origin, ...login })),
+        },
+      };
+      const result = yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service.signIn(
+          makeScope(),
+          { tabId: "tab-1", reason: "To read orders." },
+          page,
+        );
+      }).pipe(
+        Effect.provide(
+          layerService({
+            getThreadRecords: () => Effect.sync(projection),
+            getThreadShell: () => Effect.succeed(shell),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command);
+                return emptyDispatchResult;
+              }),
+          }).pipe(
+            Layer.provide(
+              Layer.effect(
+                SecretRequests.SecretRequests,
+                Effect.map(SecretRequests.SecretRequests, (real) =>
+                  SecretRequests.SecretRequests.of({
+                    ...real,
+                    takeSignIn: () => Effect.succeed({ password: "new" }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      const login = { origin: "https://shop.test", username: "ada@shop.test" };
+      expect(typed).toEqual([
+        { ...login, password: "old" },
+        { ...login, password: "new" },
+      ]);
+      expect(kept).toEqual([{ ...login, password: "new" }]);
+      expect(result).toMatchObject({ status: "submitted", savedForNextTime: true });
+      expect(JSON.stringify({ result, dispatched })).not.toMatch(/ada@|"old"|"new"/);
+      expect(dispatched[0]).toMatchObject({
+        label: "shop.test",
+        signIn: { refused: "saved" },
+        fields: [{ placeholder: "a•••@shop.test", optional: true }, { name: "password" }],
+      });
     }),
   );
 

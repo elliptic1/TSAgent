@@ -1,5 +1,3 @@
-import { graphemePrefix } from "@t3tools/shared/graphemes";
-
 import {
   CommandId,
   MessageId,
@@ -33,6 +31,8 @@ import {
   orchestratorMcpThreadMovedTo,
   orchestratorMcpThreadReadOnly,
   type OrchestratorMcpBrowserHelpInput,
+  type OrchestratorMcpSignInInput,
+  type OrchestratorMcpSignInResult,
   type OrchestratorMcpBrowserHelpResult,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
@@ -106,6 +106,11 @@ import {
 } from "@t3tools/shared/model";
 import { foldSearchText } from "@t3tools/shared/path";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import type {
+  PreviewAutomationSignInInput,
+  PreviewAutomationSignInResult,
+} from "@t3tools/contracts/previewAutomation";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { replaceHiddenModel } from "@t3tools/shared/listedModels";
@@ -207,6 +212,7 @@ import {
   validateThreadWaitTimeoutMs,
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
+import type * as LoginVault from "../secrets/LoginVault.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -231,6 +237,51 @@ const BROWSER_HELP_NOTE: Record<OrchestratorMcpBrowserHelpResult["status"], stri
   cancelled: "The card closed without an answer. Ask again only if it is still needed.",
   timed_out: "No answer in an hour. Say what is blocked and stop.",
 };
+const SIGN_IN_ATTEMPTS = 3;
+const SIGN_IN_NOTE: Record<OrchestratorMcpSignInResult["status"], string> = {
+  submitted:
+    "The login was sent and the form is gone. Take a new `preview_snapshot` and go on. If `savedForNextTime` is set, tell the user in a few words whether it was saved.",
+  done: BROWSER_HELP_NOTE.done,
+  waiting:
+    "A card is open. Do not call this again. End your turn now with one short line saying what you need. You start again by yourself once the user has answered, so do not ask them to message you.",
+  no_login_form:
+    "No login form was found. Open the site's sign-in page and call this again. If it only offers SSO or a passkey, call `request_browser_help`.",
+  refused:
+    "The site refused every login the user tried. Read the page for the reason, say it, and stop.",
+  declined: BROWSER_HELP_NOTE.declined,
+  cancelled: BROWSER_HELP_NOTE.cancelled,
+  timed_out: BROWSER_HELP_NOTE.timed_out,
+};
+/** Outcomes the thread must hear about when no call is left waiting for them. */
+const SIGN_IN_WAKE_STATUSES: ReadonlySet<OrchestratorMcpSignInResult["status"]> = new Set([
+  "submitted",
+  "done",
+  "refused",
+]);
+const SIGN_IN_TAKE_OVER_REASON = {
+  code: "Your login worked. The site now asks for a code only you have.",
+  challenge: "The site wants to check that you're human before it lets you in.",
+  missing: "Sign in on the page, then come back here.",
+} as const;
+
+/** Enough of a saved username for its owner to recognize; cards are part of the thread's history. */
+const maskedUsername = (username: string) => {
+  const at = username.lastIndexOf("@");
+  return `${graphemePrefix(username, 1)}•••${at > 0 ? username.slice(at) : ""}`;
+};
+
+export interface BrowserHandoff {
+  readonly begin: Effect.Effect<void, OrchestratorMcpFailure>;
+  readonly end: Effect.Effect<void>;
+}
+export interface SignInPage {
+  /** Finds the tab's login form, or fills it in and sends it. */
+  readonly run: (
+    login?: PreviewAutomationSignInInput["login"],
+  ) => Effect.Effect<PreviewAutomationSignInResult, OrchestratorMcpFailure>;
+  readonly handoff: BrowserHandoff;
+  readonly vault: LoginVault.LoginVault["Service"];
+}
 const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
 const DEFAULT_THREAD_LIST_LIMIT = 10;
@@ -307,11 +358,14 @@ export interface OrchestratorMcpServiceShape {
   readonly requestBrowserHelp: (
     scope: McpInvocationScope,
     input: OrchestratorMcpBrowserHelpInput,
-    handoff: {
-      readonly begin: Effect.Effect<void, OrchestratorMcpFailure>;
-      readonly end: Effect.Effect<void>;
-    },
+    handoff: BrowserHandoff,
   ) => Effect.Effect<OrchestratorMcpBrowserHelpResult, OrchestratorMcpFailure>;
+  /** Signs in on a browser tab. The login never reaches the agent, only how it went. */
+  readonly signIn: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpSignInInput,
+    page: SignInPage,
+  ) => Effect.Effect<OrchestratorMcpSignInResult, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -1974,6 +2028,17 @@ const make = Effect.gen(function* () {
       calls: number;
     }
   >();
+  /** Open sign-ins by thread and tab, counted the same way. */
+  const signIns = new Map<
+    string,
+    {
+      readonly result: Fiber.Fiber<
+        Omit<OrchestratorMcpSignInResult, "note">,
+        OrchestratorMcpFailure
+      >;
+      calls: number;
+    }
+  >();
 
   const requireCapability = (scope: McpInvocationScope) =>
     scope.capabilities.has("orchestration")
@@ -2079,7 +2144,14 @@ const make = Effect.gen(function* () {
       readonly outlivesRun?: boolean;
       readonly card: Pick<
         Extract<OrchestrationV2InternalCommand, { readonly type: "secret_request.record" }>,
-        "label" | "reason" | "url" | "placeholder" | "delivery" | "fields" | "browserTabId"
+        | "label"
+        | "reason"
+        | "url"
+        | "placeholder"
+        | "delivery"
+        | "fields"
+        | "browserTabId"
+        | "signIn"
       >;
     },
   ) {
@@ -2215,6 +2287,191 @@ const make = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
     yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
     return { status, turnItemId };
+  });
+
+  const wakeThread = (threadId: ThreadId, id: string, text: string) =>
+    threadManagement
+      .dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(id),
+        threadId,
+        messageId: MessageId.make(`message:${id}`),
+        text,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "server",
+      })
+      .pipe(Effect.ignore({ log: true }));
+
+  /** Hands a tab to the user and waits a moment for them; a message delivers a later answer. */
+  const askInBrowser = Effect.fn("OrchestratorMcpService.askInBrowser")(function* (
+    scope: McpInvocationScope,
+    run: OrchestrationV2Run & { readonly rootNodeId: NodeId },
+    input: OrchestratorMcpBrowserHelpInput,
+    handoff: BrowserHandoff,
+  ) {
+    const threadId = run.threadId;
+    const key = `${threadId}\u0000${input.tabId}`;
+    let help = browserHelp.get(key);
+    if (help === undefined) {
+      const cardKey = yield* requestKey(undefined);
+      const answer = yield* Effect.acquireUseRelease(
+        handoff.begin,
+        () =>
+          askOnCard(scope, run, {
+            requestKey: cardKey,
+            timeoutMs: MAX_SECRET_REQUEST_TIMEOUT_MS,
+            outlivesRun: true,
+            card: { label: input.site, reason: input.reason, browserTabId: input.tabId },
+          }),
+        () => handoff.end,
+      ).pipe(
+        Effect.tap(({ status }) =>
+          status === "saved" && browserHelp.get(key)?.calls === 0
+            ? wakeThread(
+                threadId,
+                `server:browser-help:${cardKey}`,
+                `I'm done with ${input.site} in the browser. Go on.`,
+              )
+            : Effect.void,
+        ),
+        Effect.ensuring(Effect.sync(() => browserHelp.delete(key))),
+        Effect.forkIn(serviceScope),
+      );
+      help = { answer, calls: 0 };
+      browserHelp.set(key, help);
+    }
+    const open = help;
+    const answered = yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        open.calls += 1;
+      }),
+      () =>
+        Fiber.join(open.answer).pipe(
+          Effect.timeoutOption(Duration.millis(BROWSER_HELP_CALL_WAIT_MS)),
+        ),
+      () =>
+        Effect.sync(() => {
+          open.calls -= 1;
+        }),
+    );
+    const status = Option.isNone(answered)
+      ? ("waiting" as const)
+      : answered.value.status === "saved"
+        ? ("done" as const)
+        : answered.value.status;
+    return { status, note: BROWSER_HELP_NOTE[status] };
+  });
+
+  /**
+   * Signs in with the saved login, or asks for one until the site takes it. The login goes from the
+   * card or vault to the page here; the agent only learns how it went.
+   */
+  const signInOnPage = Effect.fn("OrchestratorMcpService.signInOnPage")(function* (
+    scope: McpInvocationScope,
+    run: OrchestrationV2Run & { readonly rootNodeId: NodeId },
+    input: OrchestratorMcpSignInInput,
+    page: SignInPage,
+    cardKey: string,
+  ) {
+    const form = yield* page.run();
+    if (form.step !== "form") return { status: "no_login_form" as const };
+    const { origin } = form;
+    // http is named in full: the user should see that the login would travel in the clear.
+    const site = origin.startsWith("https://") ? new URL(origin).host : origin;
+    const vault = page.vault;
+    const canSave = yield* vault.available;
+    const saved =
+      input.useSaved === false
+        ? Option.none<LoginVault.SiteLogin>()
+        : yield* vault.find(origin).pipe(
+            Effect.tapError((error) => Effect.logWarning(error.message)),
+            Effect.orElseSucceed(() => Option.none<LoginVault.SiteLogin>()),
+          );
+    const finish = (step: "submitted" | "code" | "challenge" | "missing") =>
+      step === "submitted"
+        ? Effect.succeed({ status: "submitted" as const })
+        : askInBrowser(
+            scope,
+            run,
+            { tabId: input.tabId, site, reason: SIGN_IN_TAKE_OVER_REASON[step] },
+            page.handoff,
+          );
+    let refused: "saved" | "typed" | undefined;
+    if (Option.isSome(saved)) {
+      const { step } = yield* page.run({ origin, ...saved.value });
+      if (step === "form") return { status: "no_login_form" as const, origin };
+      if (step !== "refused")
+        return { status: (yield* finish(step)).status, origin, usedSavedLogin: true };
+      refused = "saved";
+    }
+    for (let attempt = 0; attempt < SIGN_IN_ATTEMPTS; attempt += 1) {
+      const keepsUsername = refused === "saved" && Option.isSome(saved);
+      const { status, turnItemId } = yield* askOnCard(scope, run, {
+        requestKey: `${cardKey}:${attempt}`,
+        timeoutMs: MAX_SECRET_REQUEST_TIMEOUT_MS,
+        outlivesRun: true,
+        card: {
+          label: site,
+          reason: input.reason,
+          signIn: { origin, canSave, ...(refused === undefined ? {} : { refused }) },
+          fields: [
+            {
+              name: "username",
+              label: "Email or username",
+              secret: false,
+              ...(keepsUsername ? { placeholder: maskedUsername(saved.value.username) } : {}),
+              ...(keepsUsername || !form.asksUsername ? { optional: true } : {}),
+            },
+            { name: "password", label: "Password" },
+          ],
+        },
+      });
+      const card = yield* threadManagement
+        .getThreadRecords(run.threadId, ["turnItems"], {
+          turnItemTypes: ["secret_request"],
+          messageRoles: [],
+        })
+        .pipe(
+          Effect.map((records) => records.turnItems.find((item) => item.id === turnItemId)),
+          Effect.mapError((error) =>
+            failure(
+              "orchestration_error",
+              `Unable to read the sign-in card: ${errorMessage(error)}`,
+            ),
+          ),
+        );
+      const choice = card?.type === "secret_request" ? card.signIn : undefined;
+      if (choice?.takeOver === true) return { ...(yield* finish("missing")), origin };
+      if (status !== "saved") return { status, origin };
+      const typed = yield* secretRequests
+        .takeSignIn({ threadId: run.threadId, turnItemId })
+        .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+      const login = {
+        username: typed.username ?? (keepsUsername ? saved.value.username : ""),
+        password: typed.password ?? "",
+      };
+      const { step } = yield* page.run({ origin, ...login });
+      if (step === "refused") {
+        refused = "typed";
+        continue;
+      }
+      const savedForNextTime =
+        choice?.remember === true && step !== "missing" && login.username !== ""
+          ? yield* vault.save(origin, login).pipe(
+              Effect.as(true),
+              Effect.catch((error) => Effect.logWarning(error.message).pipe(Effect.as(false))),
+            )
+          : false;
+      if (step === "form") return { status: "no_login_form" as const, origin };
+      return {
+        status: (yield* finish(step)).status,
+        origin,
+        ...(choice?.remember === true ? { savedForNextTime } : {}),
+      };
+    }
+    return { status: "refused" as const, origin };
   });
 
   const resolveProjectTarget = (
@@ -3587,67 +3844,58 @@ const make = Effect.gen(function* () {
 
     requestBrowserHelp: Effect.fn("OrchestratorMcpService.requestBrowserHelp")(
       function* (scope, input, handoff) {
-        const { threadId, run } = yield* loadAskingRun(scope, "request_browser_help");
-        const key = `${threadId}\u0000${input.tabId}`;
-        let help = browserHelp.get(key);
-        if (help === undefined) {
-          const cardKey = yield* requestKey(undefined);
-          const answer = yield* Effect.acquireUseRelease(
-            handoff.begin,
-            () =>
-              askOnCard(scope, run, {
-                requestKey: cardKey,
-                timeoutMs: MAX_SECRET_REQUEST_TIMEOUT_MS,
-                outlivesRun: true,
-                card: { label: input.site, reason: input.reason, browserTabId: input.tabId },
-              }),
-            () => handoff.end,
-          ).pipe(
-            Effect.tap(({ status }) =>
-              status === "saved" && browserHelp.get(key)?.calls === 0
-                ? threadManagement
-                    .dispatch({
-                      type: "message.dispatch",
-                      commandId: CommandId.make(`server:browser-help:${cardKey}`),
-                      threadId,
-                      messageId: MessageId.make(`message:browser-help:${cardKey}`),
-                      text: `I'm done with ${input.site} in the browser. Go on.`,
-                      attachments: [],
-                      dispatchMode: { type: "queue_after_active" },
-                      createdBy: "user",
-                      creationSource: "server",
-                    })
-                    .pipe(Effect.ignore({ log: true }))
-                : Effect.void,
-            ),
-            Effect.ensuring(Effect.sync(() => browserHelp.delete(key))),
-            Effect.forkIn(serviceScope),
-          );
-          help = { answer, calls: 0 };
-          browserHelp.set(key, help);
-        }
-        const open = help;
-        const answered = yield* Effect.acquireUseRelease(
-          Effect.sync(() => {
-            open.calls += 1;
-          }),
-          () =>
-            Fiber.join(open.answer).pipe(
-              Effect.timeoutOption(Duration.millis(BROWSER_HELP_CALL_WAIT_MS)),
-            ),
-          () =>
-            Effect.sync(() => {
-              open.calls -= 1;
-            }),
-        );
-        const status = Option.isNone(answered)
-          ? ("waiting" as const)
-          : answered.value.status === "saved"
-            ? ("done" as const)
-            : answered.value.status;
-        return { status, note: BROWSER_HELP_NOTE[status] };
+        const { run } = yield* loadAskingRun(scope, "request_browser_help");
+        return yield* askInBrowser(scope, run, input, handoff);
       },
     ),
+
+    signIn: Effect.fn("OrchestratorMcpService.signIn")(function* (scope, input, page) {
+      const { threadId, run } = yield* loadAskingRun(scope, "sign_in");
+      const key = `${threadId}\u0000${input.tabId}`;
+      let signIn = signIns.get(key);
+      if (signIn === undefined) {
+        const cardKey = yield* requestKey(undefined);
+        const result = yield* signInOnPage(scope, run, input, page, cardKey).pipe(
+          Effect.tap((ended) =>
+            // A take-over that is still open sends its own message.
+            signIns.get(key)?.calls === 0 && SIGN_IN_WAKE_STATUSES.has(ended.status)
+              ? wakeThread(
+                  threadId,
+                  `server:sign-in:${cardKey}`,
+                  ended.status === "refused"
+                    ? "The site did not accept my login. The form is empty again."
+                    : !("savedForNextTime" in ended)
+                      ? "I entered my login. Go on."
+                      : ended.savedForNextTime
+                        ? "I entered my login. It is saved for next time. Go on."
+                        : "I entered my login. It could not be saved for next time. Go on.",
+                )
+              : Effect.void,
+          ),
+          Effect.ensuring(Effect.sync(() => signIns.delete(key))),
+          Effect.forkIn(serviceScope),
+        );
+        signIn = { result, calls: 0 };
+        signIns.set(key, signIn);
+      }
+      const open = signIn;
+      const ended = yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          open.calls += 1;
+        }),
+        () =>
+          Fiber.join(open.result).pipe(
+            Effect.timeoutOption(Duration.millis(BROWSER_HELP_CALL_WAIT_MS)),
+          ),
+        () =>
+          Effect.sync(() => {
+            open.calls -= 1;
+          }),
+      );
+      const outcome = Option.getOrElse(ended, () => ({ status: "waiting" as const }));
+      yield* Effect.annotateCurrentSpan({ "sign_in.status": outcome.status });
+      return { ...outcome, note: SIGN_IN_NOTE[outcome.status] };
+    }),
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
       const { parent, limits } = yield* loadCaller(scope, []);

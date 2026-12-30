@@ -41,6 +41,7 @@ import {
   type PreviewAutomationHoverInput,
   type PreviewAutomationLoadError,
   type PreviewAutomationHandoffInput,
+  type PreviewAutomationSignInInput,
   type PreviewAutomationNavigateInput,
   type PreviewAutomationNetworkEntry,
   type PreviewAutomationOpenInput,
@@ -3603,6 +3604,18 @@ const make = Effect.gen(function* () {
         return recordAction(tab, "type", () =>
           ServerBrowserPage.type(tab.page, input as PreviewAutomationTypeInput),
         );
+      case "signIn": {
+        const signInInput = input as PreviewAutomationSignInInput;
+        if (signInInput.login === undefined)
+          return ServerBrowserPage.signIn(tab.page, signInInput, timeoutMs);
+        // Held like a tab the user signs in on, so no agent reads the page while it has the login.
+        await setHandoff(tab, true);
+        try {
+          return await ServerBrowserPage.signIn(tab.page, signInInput, timeoutMs);
+        } finally {
+          await setHandoff(tab, false);
+        }
+      }
       case "press":
         return recordAction(tab, "press", () =>
           ServerBrowserPage.press(tab.page, input as PreviewAutomationPressInput, timeoutMs),

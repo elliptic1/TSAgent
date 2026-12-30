@@ -24,7 +24,11 @@ export const SecretRequestAnswerInput = Schema.Struct({
     Schema.Struct({
       type: Schema.Literal("save"),
       values: Schema.Record(Schema.String, TrimmedNonEmptyString),
+      /** Sign-in cards: keep the login in the vault for next time. */
+      remember: Schema.optionalKey(Schema.Boolean),
     }),
+    /** Sign-in cards: the user signs in on the page themselves. */
+    Schema.Struct({ type: Schema.Literal("takeOver") }),
     Schema.Struct({ type: Schema.Literal("decline") }),
     /** The user finished in the browser tab a `browserTabId` request names. Carries no value. */
     Schema.Struct({ type: Schema.Literal("done") }),

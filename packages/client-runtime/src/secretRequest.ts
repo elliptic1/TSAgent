@@ -38,18 +38,41 @@ export const secretRequestPrivacyLabel = (
 
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
-  item: Pick<SecretRequestItem, "delivery" | "fields">,
+  item: Pick<SecretRequestItem, "delivery" | "fields" | "signIn">,
   resolve: M = mSource,
 ) =>
-  item.delivery !== "file"
-    ? resolve(msg("Stored securely, never shown to the agent"))
-    : item.fields === undefined
-      ? resolve(
-          msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
-        )
-      : resolve(
-          msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
-        );
+  item.signIn !== undefined
+    ? resolve(msg("Goes straight to the site’s sign-in page. The agent never sees it."))
+    : item.delivery !== "file"
+      ? resolve(msg("Stored securely, never shown to the agent"))
+      : item.fields === undefined
+        ? resolve(
+            msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
+          )
+        : resolve(
+            msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
+          );
+/** What a sign-in card says; the site comes from the tab, not from the agent. */
+export const signInCardText = (
+  item: Pick<SecretRequestItem, "label"> & {
+    readonly signIn: NonNullable<SecretRequestItem["signIn"]>;
+  },
+  resolve: M = mSource,
+) => ({
+  title: resolve(msg`Sign in to ${{ site: item.label }}`),
+  problem:
+    item.signIn.refused === "saved"
+      ? resolve(msg("Your saved login no longer works. Enter the new password."))
+      : item.signIn.refused === "typed"
+        ? resolve(msg("The site didn’t accept that. Check it and try again."))
+        : null,
+  save: resolve(msg("Save for next time")),
+  saveDetail: resolve(msg("Kept encrypted on this environment’s computer")),
+  submit: resolve(msg("Sign in")),
+  takeOver: resolve(msg("I’ll sign in myself")),
+  decline: resolve(msg("Not now")),
+});
+
 const SECRET_REQUEST_DEFAULT_PLACEHOLDER = msg("Paste the secret");
 
 export interface SecretRequestInput {
@@ -66,9 +89,28 @@ export interface SecretRequestInput {
 }
 
 export function secretRequestInputs(
-  item: Pick<SecretRequestItem, "label" | "placeholder" | "fields">,
+  item: Pick<SecretRequestItem, "label" | "placeholder" | "fields" | "signIn">,
   resolve: M = mSource,
 ): ReadonlyArray<SecretRequestInput> {
+  if (item.signIn !== undefined && item.fields !== undefined) {
+    return item.fields.map((field) => {
+      const label =
+        field.name === "username"
+          ? resolve(msg("Email or username"))
+          : field.name === "password"
+            ? resolve(msg("Password"))
+            : field.label;
+      return {
+        key: field.name,
+        label,
+        labelDirection: undefined,
+        // The saved username, mostly hidden. Leaving the field empty keeps it.
+        placeholder: field.placeholder ?? "",
+        secret: field.secret !== false,
+        optional: field.optional === true,
+      };
+    });
+  }
   if (item.fields === undefined) {
     return [
       {
@@ -208,7 +250,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus" | "browserTabId">,
+  item: Pick<SecretRequestItem, "secretStatus" | "browserTabId" | "signIn">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mSource,
 ): SecretRequestDisplay {
@@ -225,12 +267,21 @@ export function secretRequestDisplay(
         kind: "answered",
         outcome: "saved",
         label:
-          item.browserTabId === undefined
-            ? resolve(msg("Saved securely and kept private"))
-            : resolve(msg("Done in the browser")),
+          item.signIn !== undefined
+            ? resolve(msg("Login entered, hidden from the agent"))
+            : item.browserTabId === undefined
+              ? resolve(msg("Saved securely and kept private"))
+              : resolve(msg("Done in the browser")),
       };
     case "declined":
-      return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
+      return {
+        kind: "answered",
+        outcome: "declined",
+        label:
+          item.signIn?.takeOver === true
+            ? resolve(msg("You’re signing in yourself"))
+            : resolve(msg("Declined")),
+      };
     case "cancelled":
       return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
   }
@@ -426,20 +477,27 @@ export const secretRequestValue = (values: Readonly<Record<string, string>>, key
 
 export type SecretRequestReply =
   /** Keyed by `SecretRequestInput.key`. */
-  | { readonly type: "save"; readonly values: Readonly<Record<string, string>> }
+  | {
+      readonly type: "save";
+      readonly values: Readonly<Record<string, string>>;
+      /** Sign-in cards: keep the login for next time. */
+      readonly remember?: boolean;
+    }
   /** Single-value cards only: the server reads it through `source`. */
   | { readonly type: "reference"; readonly source: SecretRequestSource; readonly reference: string }
   | { readonly type: "decline" }
+  /** Sign-in cards only: the user signs in on the page instead. */
+  | { readonly type: "takeOver" }
   /** Browser cards only: the user finished on the tab. */
   | { readonly type: "done" };
 
 /** Null until every required input (and at least one) has a value, or while a reference is not `source`'s syntax. */
 export function secretRequestAnswerInput(
-  item: Pick<SecretRequestItem, "id" | "threadId" | "label" | "placeholder" | "fields">,
+  item: Pick<SecretRequestItem, "id" | "threadId" | "label" | "placeholder" | "fields" | "signIn">,
   answer: SecretRequestReply,
 ): SecretRequestAnswerInput | null {
   const base = { threadId: item.threadId, turnItemId: item.id };
-  if (answer.type === "decline" || answer.type === "done")
+  if (answer.type === "decline" || answer.type === "done" || answer.type === "takeOver")
     return { ...base, answer: { type: answer.type } };
   if (answer.type === "reference") {
     const reference =
@@ -459,7 +517,16 @@ export function secretRequestAnswerInput(
     return { ...base, answer: { type: "save", secret: entries[0]?.[1] ?? "" } };
   }
 
-  return { ...base, answer: { type: "save", values: Object.fromEntries(entries) } };
+  return {
+    ...base,
+    answer: {
+      type: "save",
+      values: Object.fromEntries(entries),
+      ...(item.signIn === undefined || answer.remember === undefined
+        ? {}
+        : { remember: answer.remember }),
+    },
+  };
 }
 
 const USER_FACING_FAILURE_TAGS = new Set(["SecretRequestError", "EnvironmentAuthorizationError"]);

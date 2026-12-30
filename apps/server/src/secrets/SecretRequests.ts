@@ -58,7 +58,10 @@ const fieldNames = (item: SecretRequestItem): ReadonlyArray<FieldName> =>
  */
 function answerValues(
   item: SecretRequestItem,
-  answer: Exclude<SecretRequestAnswerInput["answer"], { readonly type: "decline" | "done" }>,
+  answer: Exclude<
+    SecretRequestAnswerInput["answer"],
+    { readonly type: "decline" | "done" | "takeOver" }
+  >,
 ): ReadonlyArray<readonly [FieldName, string]> | undefined {
   if (item.fields === undefined)
     return "secret" in answer ? [[undefined, answer.secret]] : undefined;
@@ -85,6 +88,11 @@ export class SecretRequests extends Context.Service<
       readonly ref: SecretRef;
       readonly projectId: ProjectId;
     }) => Effect.Effect<string, SecretRequestError>;
+    /** Takes an answered sign-in card's values out of the store, for the server to type itself. */
+    readonly takeSignIn: (input: {
+      readonly threadId: ThreadId;
+      readonly turnItemId: string;
+    }) => Effect.Effect<Readonly<Record<string, string>>, SecretRequestError>;
     /** Moves a saved `file` request's values to owner-only files, one per field. */
     readonly saveToFile: (input: {
       readonly threadId: ThreadId;
@@ -180,12 +188,17 @@ const make = Effect.gen(function* () {
       return yield* new SecretRequestError({ reason: "already_answered" });
     }
     const run = records.runs.find((candidate) => candidate.id === item.runId);
-    // A browser card stays open after its run, and answering it starts the next one.
+    // Browser and sign-in cards stay open after their run, and answering one starts the next.
     if (
       run === undefined ||
-      (item.browserTabId === undefined && ThreadManagementService.isTerminalRunStatus(run.status))
+      (item.browserTabId === undefined &&
+        item.signIn === undefined &&
+        ThreadManagementService.isTerminalRunStatus(run.status))
     ) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
+    }
+    if (input.answer.type === "takeOver" && item.signIn === undefined) {
+      return yield* new SecretRequestError({ reason: "fields_mismatch" });
     }
     // A browser card takes no value, so one an outdated client sends is refused, never stored.
     if (
@@ -196,7 +209,9 @@ const make = Effect.gen(function* () {
     }
     // Overwrite before recording under answerLock so retries replace stale values from failed attempts.
     const values =
-      input.answer.type === "decline" || input.answer.type === "done"
+      input.answer.type === "decline" ||
+      input.answer.type === "done" ||
+      input.answer.type === "takeOver"
         ? undefined
         : input.answer.type === "reference" && item.fields === undefined
           ? [[undefined, yield* readReference(input.answer.reference)] as const]
@@ -239,7 +254,8 @@ const make = Effect.gen(function* () {
         yield* Effect.forEach(omittedFields, removeField);
       }).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
-    const secretStatus = input.answer.type === "decline" ? "declined" : "saved";
+    const secretStatus =
+      input.answer.type === "decline" || input.answer.type === "takeOver" ? "declined" : "saved";
     yield* threadManagement
       .dispatch({
         type: "secret_request.record",
@@ -255,6 +271,17 @@ const make = Effect.gen(function* () {
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
         ...(item.browserTabId === undefined ? {} : { browserTabId: item.browserTabId }),
+        ...(item.signIn === undefined
+          ? {}
+          : {
+              signIn: {
+                ...item.signIn,
+                ...(input.answer.type === "takeOver" ? { takeOver: true } : {}),
+                ...(item.signIn.canSave && "remember" in input.answer && input.answer.remember
+                  ? { remember: true }
+                  : {}),
+              },
+            }),
         secretStatus,
       })
       .pipe(
@@ -343,6 +370,34 @@ const make = Effect.gen(function* () {
       return yield* new SecretRequestError({ reason: "consume_failed" });
     }
     return value;
+  });
+
+  const takeSignIn: SecretRequests["Service"]["takeSignIn"] = Effect.fn(
+    "SecretRequests.takeSignIn",
+  )(function* (input) {
+    const records = yield* threadManagement
+      .getThreadRecords(input.threadId, ["turnItems"], {
+        turnItemTypes: ["secret_request"],
+        messageRoles: [],
+      })
+      .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })));
+    const item = records.turnItems.find((candidate) => candidate.id === input.turnItemId);
+    if (item?.type !== "secret_request" || item.signIn === undefined) {
+      return yield* new SecretRequestError({ reason: "not_found" });
+    }
+    const values: Record<string, string> = {};
+    for (const field of item.fields ?? []) {
+      const ref = yield* refFor(input.threadId, item.id, field.name);
+      const value = yield* consume({ ref, projectId: records.thread.projectId }).pipe(
+        // An optional field the user left empty was never stored.
+        Effect.catchIf(
+          (error) => field.optional === true && error.reason === "ref_unavailable",
+          () => Effect.undefined,
+        ),
+      );
+      if (value !== undefined) values[field.name] = value;
+    }
+    return values;
   });
 
   const writeSecretFile = (dir: string, file: string, value: string) => {
@@ -484,7 +539,7 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return SecretRequests.of({ answer, savedRef, consume, saveToFile, savePasted });
+  return SecretRequests.of({ answer, savedRef, consume, takeSignIn, saveToFile, savePasted });
 });
 
 export const layer = Layer.effect(SecretRequests, make);

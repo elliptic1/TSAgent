@@ -251,6 +251,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Ask you", "Asking you", "Asked you", "to finish in the browser"],
     "secret-request",
   ),
+  sign_in: tool(["Sign in", "Signing in", "Signed in", "to a site"], "secret-request"),
   create_threads: tool(["Create", "Creating", "Created", "T3 threads"], "thread-create"),
   t3_thread_start: tool(["Start", "Starting", "Started", "a T3 thread"], "thread-create"),
   t3_thread_list: tool(["List", "Listing", "Listed", "T3 threads"], "thread-list"),

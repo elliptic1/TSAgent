@@ -10,6 +10,7 @@ import {
   secretRequestReference,
   configuredSecretSources,
   secretRequestValue,
+  signInCardText,
   type SecretRequestInput,
   type SecretRequestItem,
   type SecretRequestReply,
@@ -20,6 +21,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { SecretProviderId } from "@t3tools/contracts/secretReference";
@@ -41,10 +43,13 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } fr
 import { flushSync } from "react-dom";
 import { textDirection } from "~/textDirection";
 
+import { releaseBrowserControl, requestBrowserControl } from "~/browser/browserControlRequest";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -108,7 +113,9 @@ function PendingBrowserHelp(props: {
     setError(null);
     const result = await answer({ environmentId: props.environmentId, input });
     setSubmitting(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+    if (result._tag === "Success") {
+      if (item.browserTabId !== undefined) releaseBrowserControl(item.browserTabId);
+    } else if (!isAtomCommandInterrupted(result))
       setError(secretRequestFailureMessage(squashAtomCommandFailure(result), messages));
   };
   return (
@@ -132,9 +139,20 @@ function PendingBrowserHelp(props: {
           disabled={submitting}
           onClick={() => void send("decline")}
         >{gt`Not now`}</Button>
-        <Button size="sm" disabled={submitting} onClick={() => void send("done")}>
+        <Button size="sm" variant="outline" disabled={submitting} onClick={() => void send("done")}>
           {gt`I’m done`}
         </Button>
+        <Button
+          size="sm"
+          disabled={submitting}
+          onClick={() => {
+            const tabId = item.browserTabId ?? null;
+            if (tabId !== null) requestBrowserControl(tabId);
+            useRightPanelStore
+              .getState()
+              .openBrowser(scopeThreadRef(props.environmentId, item.threadId), tabId);
+          }}
+        >{gt`Open browser`}</Button>
       </div>
     </div>
   );
@@ -224,6 +242,14 @@ function PendingSecretRequestForm(props: {
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [reference, setReference] = useState("");
+  const signIn = item.signIn === undefined ? null : { ...item, signIn: item.signIn };
+  const signInText = signIn === null ? null : signInCardText(signIn, messages);
+  const [remember, setRemember] = useState(true);
+  const reply = {
+    type: "save" as const,
+    values,
+    ...(signIn?.signIn.canSave === true ? { remember } : {}),
+  };
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Enter and click can both submit before a render.
@@ -232,9 +258,7 @@ function PendingSecretRequestForm(props: {
   const inputId = (index: number) => `${formId}-${index}`;
   const describedBy = error !== null ? `${privacyId} ${errorId}` : privacyId;
   const canSave =
-    source === null
-      ? secretRequestAnswerInput(item, { type: "save", values }) !== null
-      : reference.trim().length > 0;
+    source === null ? secretRequestAnswerInput(item, reply) !== null : reference.trim().length > 0;
 
   const formRef = useRef<HTMLFormElement>(null);
   const fill = useEffectEvent((value: string) => {
@@ -294,7 +318,7 @@ function PendingSecretRequestForm(props: {
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (source === null) {
-      void send({ type: "save", values });
+      void send(reply);
     } else if (secretRequestReference(source, reference) === undefined) {
       setError(source.invalidReferenceMessage);
     } else {
@@ -303,7 +327,8 @@ function PendingSecretRequestForm(props: {
   };
 
   const reason = secretRequestReasonParts(item);
-  const labelDirection = textDirection(item.label);
+  const title = signInText?.title ?? item.label;
+  const labelDirection = textDirection(title);
   const privacyNote = secretRequestPrivacyNote(item, messages);
   const prefix = !multiple && VARIABLE_NAME.test(item.label) ? item.label : null;
   const field = (input: SecretRequestInput, index: number) => (
@@ -335,7 +360,7 @@ function PendingSecretRequestForm(props: {
       onClick={(event) => {
         if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target))
           return;
-        if (event.target.closest("input, button, a")) return;
+        if (event.target.closest("input, button, a, label")) return;
         const ownerDocument = event.currentTarget.ownerDocument;
         if (ownerDocument.defaultView?.getSelection()?.isCollapsed === false) return;
         const empty = inputs.findIndex((input) => !secretRequestValue(values, input.key).trim());
@@ -346,7 +371,7 @@ function PendingSecretRequestForm(props: {
         <KeyRoundIcon aria-hidden className="size-4 shrink-0 text-warning" />
         {multiple ? (
           <p dir={labelDirection} className="flex-1 truncate text-sm font-medium text-foreground">
-            {item.label}
+            {title}
           </p>
         ) : (
           <label
@@ -400,7 +425,25 @@ function PendingSecretRequestForm(props: {
             {reason.after}
           </p>
         ) : null}
+        {signInText?.problem != null ? (
+          <p role="status" className="px-1 text-sm text-foreground">
+            {signInText.problem}
+          </p>
+        ) : null}
         {multiple ? <div className="flex min-w-0 flex-col gap-2">{inputs.map(field)}</div> : null}
+        {signInText !== null && signIn?.signIn.canSave === true ? (
+          <label className="flex min-h-8 items-center gap-2 px-1 text-sm text-foreground">
+            <Checkbox
+              checked={remember}
+              disabled={submitting}
+              onCheckedChange={(checked) => setRemember(checked)}
+            />
+            <span>
+              {signInText.save}
+              <span className="block text-xs text-muted-foreground">{signInText.saveDetail}</span>
+            </span>
+          </label>
+        ) : null}
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {sources.length > 0 ? (
             <SecretSourceSelect
@@ -445,15 +488,25 @@ function PendingSecretRequestForm(props: {
           {/* One group, so a narrow pane wraps both buttons together. */}
           <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
             <Button type="submit" disabled={submitting || !canSave}>
-              <T>Save securely</T>
+              {signInText?.submit ?? <T>Save securely</T>}
             </Button>
+            {signInText !== null ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => void send({ type: "takeOver" })}
+              >
+                {signInText.takeOver}
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="ghost-muted"
               disabled={submitting}
               onClick={() => void send({ type: "decline" })}
             >
-              <T>Decline</T>
+              {signInText?.decline ?? <T>Decline</T>}
             </Button>
           </div>
         </div>

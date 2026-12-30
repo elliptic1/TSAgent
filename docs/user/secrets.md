@@ -26,6 +26,17 @@ When an agent calls `request_secret`, T3 Code displays a private card in the thr
 - Enter a value (or pick a 1Password reference if configured and permitted) and click **Save securely**, or **Decline**.
 - Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the value is written to a private temporary file readable by the agent's commands for ~24 hours.
 
+## When an agent needs to sign in to a site
+
+If a page in the thread's browser asks for a login, the agent shows a **Sign in to …** card. It names the site the browser is really on.
+
+- Type your login and choose **Sign in**. T3 Code types it into the page for you. The agent never sees it, and it never appears in the conversation.
+- Leave **Save for next time** on to skip this step on later visits, in any thread on that environment. If the site stops accepting a saved login, the card asks for the new password.
+- Choose **I'll sign in myself** for a passkey or a "Sign in with…" button. **Open browser** takes you to the page. Choose **I'm done** when you're finished.
+- If the site then asks for a code or a captcha, the card hands you the browser for that step.
+
+Saved logins are kept in [OpenKeylet](https://github.com/omaekumiko2-create/OpenKeylet), an encrypted vault on the environment's computer. Without it installed, sign-in works but **Save for next time** isn't offered. Logins aren't shared between environments. To see, change or remove one, open OpenKeylet, or run `openkeylet vault list` and `openkeylet vault trash <id>`.
+
 ## When you paste API keys
 
 On web and desktop, paste one key per line, on its own or as `NAME=value`. Recognized keys appear as chips. Other lines stay in the draft, so check them before sending. Detection covers common key formats, including OpenRouter, Anthropic, OpenAI and GitHub. It can miss unfamiliar formats and keys embedded in prose. Public variables such as `VITE_*` are skipped. Older servers paste everything as text.

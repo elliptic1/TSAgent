@@ -17,6 +17,8 @@ import type {
   PreviewAutomationSnapshotMetadata,
   PreviewAutomationSnapshotStage,
   PreviewAutomationTypeInput,
+  PreviewAutomationSignInInput,
+  PreviewAutomationSignInResult,
   PreviewAutomationUploadInput,
   PreviewAutomationWaitForInput,
 } from "@t3tools/contracts/previewAutomation";
@@ -1324,6 +1326,158 @@ const guardTyping = (target: FocusCandidate | null, timeout: number) => {
       return blocked;
     },
   };
+};
+
+const LOGIN_FORM_SCRIPT = rawAsset("preview/loginForm.raw.js");
+const FORGET_PASSWORD_SCRIPT = rawAsset("preview/forgetPassword.raw.js");
+const LOGIN_POLL_MS = 250;
+/** A form that leaves the page briefly while it reloads has not let the user in. */
+const LOGIN_GONE_MS = 1_500;
+/** An emptied or marked form can still be a slow site working, so it has to stay this long. */
+const LOGIN_REFUSED_MS = 3_000;
+
+interface LoginForm {
+  readonly username: object | null;
+  readonly password: { readonly value: string; readonly ariaInvalid: string | null } | null;
+  readonly code: object | null;
+  readonly button: object | null;
+  readonly challenge: boolean;
+}
+
+/** What each frame of the page asks for, the frame with a password field first. */
+const loginForms = async (page: Page) => {
+  const forms = await Promise.all(
+    page.frames().map(async (frame) => {
+      const origin = URL.canParse(frame.url()) ? new URL(frame.url()).origin : "null";
+      if (origin === "null") return null;
+      try {
+        const handle = await pageAnswer(
+          frame.evaluateHandle<LoginForm>(LOGIN_FORM_SCRIPT),
+          FRAME_TEXT_PROBE_MS * 2,
+        );
+        const asks = await pageAnswer(
+          handle.evaluate((form) => ({
+            username: form.username !== null,
+            password: form.password !== null,
+            code: form.code !== null,
+            button: form.button !== null,
+            challenge: form.challenge,
+          })),
+          FRAME_TEXT_PROBE_MS * 2,
+        );
+        return { origin, handle, ...asks };
+      } catch {
+        // A frame that is loading or gone asks for nothing yet.
+        return null;
+      }
+    }),
+  );
+  return forms
+    .filter((form) => form !== null)
+    .sort((left, right) => Number(right.password) - Number(left.password));
+};
+
+/** Empties every field still holding the password, so nothing that reads the page later sees it. */
+const forgetPassword = async (page: Page, password: string) => {
+  for (const frame of page.frames()) {
+    // Playwright passes arguments only to functions, and a raw asset is an expression.
+    const forgotten = frame
+      .evaluateHandle<(password: string) => void>(FORGET_PASSWORD_SCRIPT)
+      .then((forget) => forget.evaluate((run, secret) => run(secret), password));
+    await pageAnswer(forgotten, FRAME_TEXT_PROBE_MS * 2).catch(() => undefined);
+  }
+};
+
+/**
+ * Types a login into the page and sends it. Only a form at `login.origin` ever gets it, on every
+ * step: a page that moves elsewhere halfway does not. Playwright's errors quote what was typed, so
+ * none of them leave this function.
+ */
+export const signIn = async (
+  page: Page,
+  { login }: PreviewAutomationSignInInput,
+  timeoutMs: number,
+): Promise<PreviewAutomationSignInResult> => {
+  const deadline = Date.now() + timeoutMs - 1_000;
+  const pause = () => new Promise((resolve) => setTimeout(resolve, LOGIN_POLL_MS));
+  if (login === undefined) {
+    // The agent may ask while the page is still drawing its form.
+    while (true) {
+      const forms = await loginForms(page);
+      const form = forms.find((candidate) => candidate.password || candidate.username);
+      if (form) return { step: "form", origin: form.origin, asksUsername: form.username };
+      if (Date.now() >= deadline) return { step: "missing" };
+      await pause();
+    }
+  }
+  let sentUsername = false;
+  let sentPassword = false;
+  let goneSince: number | null = null;
+  let refusedSince: number | null = null;
+  try {
+    while (Date.now() < deadline && !page.isClosed()) {
+      const forms = await loginForms(page);
+      if (forms.some((form) => form.challenge)) return { step: "challenge" };
+      if (!sentPassword) {
+        const form = forms.find(
+          (candidate) =>
+            candidate.origin === login.origin &&
+            (candidate.password || (candidate.username && !sentUsername)),
+        );
+        if (form) {
+          const elements = await form.handle.getProperties();
+          const username = elements.get("username")?.asElement();
+          const password = elements.get("password")?.asElement();
+          const remaining = () => Math.max(1, deadline - Date.now());
+          if (username && login.username !== "")
+            await username.fill(login.username, { timeout: remaining() });
+          if (password) await password.fill(login.password, { timeout: remaining() });
+          const button = elements.get("button")?.asElement();
+          sentUsername = true;
+          sentPassword = password !== undefined && password !== null;
+          await (button
+            ? button.click({ timeout: remaining(), noWaitAfter: true })
+            : (password ?? username)?.press("Enter", {
+                timeout: remaining(),
+                noWaitAfter: true,
+              }));
+        } else if (sentUsername && forms.some((candidate) => candidate.code)) {
+          return { step: "code" };
+        }
+      } else if (forms.some((form) => form.code)) {
+        return { step: "code" };
+      } else if (forms[0]?.password) {
+        goneSince = null;
+        const askedAgain = await forms[0].handle.evaluate(
+          ({ password }, sent) =>
+            password !== null && (password.value !== sent || password.ariaInvalid === "true"),
+          login.password,
+        );
+        refusedSince = askedAgain ? (refusedSince ?? Date.now()) : null;
+        if (refusedSince !== null && Date.now() - refusedSince >= LOGIN_REFUSED_MS)
+          return { step: "refused" };
+      } else if (forms.length > 0) {
+        refusedSince = null;
+        goneSince ??= Date.now();
+        if (Date.now() - goneSince >= LOGIN_GONE_MS) return { step: "submitted" };
+      }
+      await pause();
+    }
+    if (page.isClosed()) return { step: sentPassword ? "submitted" : "missing" };
+    // A name the site does not know leaves its first step on the page.
+    const stuck =
+      sentUsername &&
+      (await loginForms(page)).some((form) => form.origin === login.origin && form.username);
+    return { step: sentPassword || stuck ? "refused" : "missing" };
+  } catch {
+    if (page.isClosed() && sentPassword) return { step: "submitted" };
+    throw new ServerBrowserOperationError({
+      tag: "PreviewAutomationExecutionError",
+      message: "The login form could not be filled in.",
+    });
+  } finally {
+    if (!page.isClosed()) await forgetPassword(page, login.password);
+  }
 };
 
 export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
