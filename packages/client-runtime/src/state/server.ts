@@ -1256,6 +1256,11 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:thread-groups-enabled:${environmentId}`),
     ),
   );
+  const permanentThreadIdAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(settingsValueAtom(environmentId))?.permanentThreadId ?? null).pipe(
+      Atom.withLabel(`environment-data:server:permanent-thread-id:${environmentId}`),
+    ),
+  );
   const usagePricesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const overrides = get(settingsValueAtom(environmentId))?.usagePriceOverrides ?? {};
@@ -1604,6 +1609,7 @@ export function createServerEnvironmentAtoms<R, E>(
     settingsValueAtom,
     hiddenThreadTagsAtom,
     threadGroupsEnabledAtom,
+    permanentThreadIdAtom,
     usageModelFilterAtom,
     providersValueAtom,
     /** A thread's MCP servers and skills; `enabled` reads its overrides as of the last fetch. */

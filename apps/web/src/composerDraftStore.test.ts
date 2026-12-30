@@ -1441,6 +1441,7 @@ function modelReconciliationHarness(
     threadFamilyAtom: () => Atom.make(AsyncResult.initial()),
     hiddenThreadTagsAtom: () => Atom.make(null),
     threadGroupsEnabledAtom: () => Atom.make(true),
+    permanentThreadIdAtom: () => Atom.make(null),
   });
   const selectedShell = shells.threadShellAtom({ environmentId, threadId: selectedThreadId });
   onTestFinished(registry.mount(selectedShell));

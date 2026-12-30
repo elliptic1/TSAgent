@@ -146,6 +146,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  permanentThreadIdAtom: serverEnvironment.permanentThreadIdAtom,
 });
 export const projectHasThreadsAtom = createProjectHasThreadsAtom({
   threadRefsByProject: environmentThreadShells.environmentThreadRefsByProjectAtom,
@@ -269,6 +270,7 @@ export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtom
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  permanentThreadIdAtom: serverEnvironment.permanentThreadIdAtom,
 }).navigationThreadShellsAtom;
 
 export const environmentProjects = createEnvironmentProjectAtoms({

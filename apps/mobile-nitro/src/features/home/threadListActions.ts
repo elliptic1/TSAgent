@@ -21,7 +21,7 @@ import { m } from "../../i18n/messages.ts";
 import { readPreferences } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { environmentSession, readEnvironmentScope } from "../../state/server.ts";
+import { environmentSession, readEnvironmentScope, serverEnvironment } from "../../state/server.ts";
 import {
   connectedEnvironmentIdsAtom,
   environmentServerConfigsAtom,
@@ -605,6 +605,28 @@ export async function unpinThread(input: Thread) {
   return true;
 }
 
+/** Making a thread permanent takes the place from the environment's previous one. */
+export async function setThreadPermanent(thread: Thread, permanent: boolean) {
+  impactHaptic();
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.updateSettings,
+    {
+      environmentId: thread.environmentId,
+      input: { patch: { permanentThreadId: permanent ? thread.id : null } },
+    },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") {
+    alert(
+      m(msg("Could not change the permanent thread")),
+      failureText(result.cause, m(msg("Try again."))),
+    );
+    return false;
+  }
+  return true;
+}
+
 export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
   const thread = liveThread(input);
   const title = m(msg("Could not update auto-settle"));
@@ -757,7 +779,8 @@ export function acknowledgeWoke(thread: Thread, wokeAt: string) {
 export async function moveThread(input: Thread, direction: ThreadMoveDestination) {
   const thread = liveThread(input);
   const title = m(msg("Could not move thread"));
-  if (!checkPermission(thread, title) || thread.archivedAt !== null) return false;
+  if (!checkPermission(thread, title) || thread.archivedAt !== null || thread.permanent)
+    return false;
   if (getPendingThreadOrder() !== null || appAtomRegistry.get(threadDropBusyAtom)) return false;
   // Held rows could carry a pin or an order key that the server has replaced, so a move
   // first shows the latest rows. A replay still holds rows until it is live: a move waits

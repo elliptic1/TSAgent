@@ -46,6 +46,7 @@ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orc
 import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
+  readCanSetPermanentThread,
   readEnvironmentSupportsAutoSettleOptOut,
   readProjects,
   readThreadShell,
@@ -102,6 +103,7 @@ export function useThreadActionMenu(input: {
     pinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
+    setThreadPermanent,
     archiveThread,
     deleteThread,
     markThreadUnread,
@@ -162,6 +164,10 @@ export function useThreadActionMenu(input: {
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
+        holdsPlace: thread.permanent,
+        ...(readCanSetPermanentThread(threadRef.environmentId)
+          ? { permanent: thread.permanent === true }
+          : {}),
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
@@ -310,6 +316,12 @@ export function useThreadActionMenu(input: {
           );
           return;
         }
+        case "make-permanent":
+        case "stop-permanent":
+          await reportFailure(m(msg("Failed to change the permanent thread")), () =>
+            setThreadPermanent(threadRef, action === "make-permanent"),
+          );
+          return;
         case "auto-settle:enabled":
         case "auto-settle:disabled":
           await reportFailure(m(msg("Failed to update auto-settle")), () =>

@@ -168,6 +168,7 @@ import {
   useProjects,
   useServerConfigEnvironmentIds,
   useQuietThreadShells,
+  readCanSetPermanentThread,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
 import { usePagePanelRef } from "../state/pagePanel";
@@ -631,6 +632,7 @@ function useSidebarThreads(input: {
   });
 
   const {
+    permanentThreads,
     pinnedThreads,
     activeThreads,
     workingThreads,
@@ -702,6 +704,7 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
+    ...permanentThreads,
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -713,6 +716,7 @@ function useSidebarThreads(input: {
   ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
+    [permanentThreads, "permanent"],
     [pinnedThreads, "pinned"],
     [activeThreads, "active"],
     [workingThreads, "working"],
@@ -730,6 +734,7 @@ function useSidebarThreads(input: {
       optimisticDrop === null
         ? partition.searchableThreads
         : [
+            ...permanentThreads,
             ...pinnedThreads,
             ...activeThreads,
             ...workingThreads,
@@ -852,11 +857,12 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
           },
   });
   const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
-    threads: partition.visibleThreads,
+    threads: partition.visibleThreads.filter((thread) => !thread.permanent),
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
   return {
+    permanentThreads: partition.permanentThreads,
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? partition.pinnedThreads
@@ -1076,6 +1082,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const {
     settleThread,
     unsettleThread,
+    setThreadPermanent,
     snoozeThread,
     unsnoozeThread,
     pinThread,
@@ -1515,6 +1522,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
 
   const {
+    permanentThreads,
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
@@ -1741,11 +1749,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draftTerminalLabels,
     excludedEnvironmentIds,
   );
-  // Draft rows sit above the threads, so jumps and traversal reach them first.
+  // Draft rows sit above all but the permanent threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
+  const permanentKeys = permanentThreads.map(threadShellKey);
+  const orderedRowKeys = [
+    ...permanentKeys,
+    ...draftIdByRowKey.keys(),
+    ...orderedThreadKeys.slice(permanentKeys.length),
+  ];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
@@ -2566,7 +2579,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
-    pinnedThreads.length +
+    permanentThreads.length +
+      pinnedThreads.length +
       activeThreads.length +
       workingThreads.length +
       agentThreads.length +
@@ -3140,10 +3154,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return thread ? [thread] : [];
       });
       const settlingThreads = selectedThreads.filter(
-        (thread) => thread.settledOverride !== "settled",
+        (thread) => thread.settledOverride !== "settled" && !thread.permanent,
       );
       const canSnoozeSelection = selectedThreads.every(
         (thread) =>
+          !thread.permanent &&
           serverConfigs.has(thread.environmentId) &&
           canSnooze(thread, { now: selectionNow.toISOString() }),
       );
@@ -3161,7 +3176,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         messages,
       );
       const pinnedSelectedThreads = selectedThreads.filter(
-        (thread) => serverConfigs.has(thread.environmentId) && thread.pinnedAt != null,
+        (thread) =>
+          !thread.permanent && serverConfigs.has(thread.environmentId) && thread.pinnedAt != null,
       );
       const unpinMenuItem = buildBulkUnpinContextMenuItem(
         {
@@ -3183,7 +3199,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         selectedThreads[0]!.environmentId,
         messages,
       );
-      const groups = joinableGroups(selectedThreads);
+      const groups = selectedThreads.some((thread) => thread.permanent)
+        ? null
+        : joinableGroups(selectedThreads);
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
           // Same groups as the single-thread menu: status, edit and organize, remove.
@@ -3527,6 +3545,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : {}),
                 branch: thread.branch ?? null,
                 isPinned,
+                holdsPlace: thread.permanent,
+                ...(readCanSetPermanentThread(thread.environmentId)
+                  ? { permanent: thread.permanent === true }
+                  : {}),
                 isSettled,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
@@ -3610,6 +3632,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "unpin":
             attemptUnpin(threadRef);
             return;
+          case "make-permanent":
+          case "stop-permanent": {
+            const result = await setThreadPermanent(threadRef, clicked.value === "make-permanent");
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt`Failed to change the permanent thread`,
+                  description:
+                    thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+                    gt`An error occurred.`,
+                }),
+              );
+            }
+            return;
+          }
           case "turn-into-project": {
             const result = await turnThreadIntoProject(threadRef);
             if (result._tag === "Success") {
@@ -4157,6 +4195,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
                       const isCard =
+                        section === "permanent" ||
                         section === "active" ||
                         section === "pinned" ||
                         section === "working" ||
@@ -4216,11 +4255,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 ? "unsettle"
                                 : "settle"
                           }
-                          settlementSupported={serverConfigs.has(thread.environmentId)}
-                          snoozeSupported={serverConfigs.has(thread.environmentId)}
+                          settlementSupported={
+                            section !== "permanent" && serverConfigs.has(thread.environmentId)
+                          }
+                          snoozeSupported={
+                            section !== "permanent" && serverConfigs.has(thread.environmentId)
+                          }
                           pinningSupported={serverConfigs.has(thread.environmentId)}
                           multiplePullRequestsSupported={serverConfigs.has(thread.environmentId)}
-                          isPinned={thread.pinnedAt != null}
+                          isPinned={section !== "permanent" && thread.pinnedAt != null}
                           dropVerb={
                             dragState?.activeKey === threadKey
                               ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
@@ -4284,6 +4327,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [
+                      ...permanentThreads.map((thread) => renderThreadRow(thread, "permanent")),
                       <SidebarDraftBlock
                         key="draft-sessions"
                         draftIds={draftIds}

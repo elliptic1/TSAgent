@@ -795,7 +795,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     "thread.settle": ({ event }) => {
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
         return false;
-      if (!threadTriagePermitted(environmentId)) return false;
+      if (!threadTriagePermitted(environmentId) || activeThreadShell?.permanent) return false;
       // A held key would toggle back on every repeat; act on the first press only.
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
       if (activeThreadSettled) {
@@ -817,7 +817,11 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ) {
         return false;
       }
-      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (
+        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+        activeThreadShell?.permanent
+      )
+        return false;
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
       void (
         activeThreadPinned ? confirmAndUnpinThread(activeThreadRef) : pinThread(activeThreadRef)

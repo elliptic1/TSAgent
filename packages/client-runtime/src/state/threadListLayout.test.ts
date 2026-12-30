@@ -14,6 +14,7 @@ import {
   changeThreadSwipe,
   DEFAULT_THREAD_SWIPES,
   getThreadListOrderedSection,
+  layoutThreadListRowMenuActions,
   partitionThreadList,
   resolveThreadGroupHeadingAction,
   resolveThreadSwipeButtons,
@@ -134,6 +135,47 @@ describe("buildThreadListItems", () => {
         settledOpen!.id,
       ],
     );
+  });
+
+  it("lists the permanent thread above drafts and pins, with nothing that would move it", () => {
+    const permanent = { ...active!, permanent: true as const };
+    const threads = [{ ...pinned!, pinnedAt: NOW }, permanent, settledOther!];
+    const layout = buildThreadListItems({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const rows = buildThreadListRowItems({
+      ...layout,
+      pendingTasks: [{ key: "draft" }],
+      pinReorderEnvironmentIds: new Set([permanent.environmentId]),
+      activeReorderEnvironmentIds: new Set([permanent.environmentId]),
+    });
+
+    expect(rows.map((row) => row.type).slice(0, 3)).toEqual([
+      "list-thread",
+      "list-pending",
+      "list-thread",
+    ]);
+    expect(rows[0]).toMatchObject({
+      item: { thread: { id: permanent.id } },
+      reorderSupported: false,
+    });
+    expect(rows[2]).toMatchObject({ item: { thread: { id: pinned!.id } }, canMoveUp: false });
+    expect(
+      getThreadListOrderedSection({ threads, section: "active", now: NOW }).map(({ id }) => id),
+    ).toEqual([settledOther!.id]);
+
+    const action = (id: string) => ({ id, title: id });
+    expect(
+      layoutThreadListRowMenuActions({
+        direct: [action("settle"), action("unpin"), action("rename")],
+        trailing: [action("copy-thread"), action("archive")],
+        destructive: [action("delete")],
+        permanent: true,
+      }).map((entry) => entry.id),
+    ).toEqual(["rename", "copy-thread", "delete"]);
   });
 
   it("lays out collapsible group headings and shares snooze wake labels", () => {

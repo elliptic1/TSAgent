@@ -1229,6 +1229,32 @@ export const make = Effect.gen(function* () {
     }
   };
 
+  // The pin also clears settled and snoozed, and keeps the thread in every client's shell.
+  const pinPermanentThread = Effect.fn("ThreadSettlementServiceV2.pinPermanentThread")(
+    function* (threadId: ThreadId) {
+      const thread = yield* projections.getThread(threadId);
+      if (thread.deletedAt !== null || thread.archivedAt !== null || thread.pinnedAt != null)
+        return;
+      const uuid = yield* random.uuidV4();
+      yield* orchestrator.dispatch({
+        type: "thread.pin",
+        commandId: CommandId.make(`server:permanent-pin:${threadId}:${uuid}`),
+        threadId,
+      });
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning("pinning the permanent thread failed", {
+              threadId,
+              cause: Cause.pretty(cause),
+            }),
+        ),
+      ),
+  );
+
   const start: ThreadSettlementServiceV2["Service"]["start"] = Effect.fn(
     "ThreadSettlementServiceV2.start",
   )(function* () {
@@ -1237,6 +1263,8 @@ export const make = Effect.gen(function* () {
     const events = orchestrator.streamReactorEvents("withTurnItems");
     const initialSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     let lastSettlementSettings = autoSettlementSettingsKey(initialSettings);
+    let permanentThreadId = initialSettings.permanentThreadId;
+    if (permanentThreadId !== null) yield* forkParked(pinPermanentThread(permanentThreadId));
     // Settlements whose script had not started before the last stop.
     yield* forkParked(
       Effect.forEach(pendingSettleScripts.unstarted, (script) =>
@@ -1251,12 +1279,15 @@ export const make = Effect.gen(function* () {
     );
     yield* forkParked(
       Stream.runForEach(settingsChanges, (settings) => {
+        const pin =
+          settings.permanentThreadId !== null && settings.permanentThreadId !== permanentThreadId
+            ? pinPermanentThread(settings.permanentThreadId)
+            : Effect.void;
+        permanentThreadId = settings.permanentThreadId;
         const key = autoSettlementSettingsKey(settings);
-        if (key === lastSettlementSettings) {
-          return Effect.void;
-        }
+        if (key === lastSettlementSettings) return pin;
         lastSettlementSettings = key;
-        return enqueueFullSweep();
+        return Effect.andThen(pin, enqueueFullSweep());
       }),
     );
     yield* forkParked(Stream.runForEach(mergedPullRequests, (event) => runSweep(event)));

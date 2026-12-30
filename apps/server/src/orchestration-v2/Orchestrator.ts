@@ -6187,6 +6187,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} is no longer empty.`,
         });
     }
+    if (
+      (command.type === "thread.archive" ||
+        command.type === "thread.settle" ||
+        command.type === "thread.snooze" ||
+        command.type === "thread.unpin") &&
+      (yield* serverSettings.getSettings.pipe(Effect.orDie)).permanentThreadId === command.threadId
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This is the permanent thread. Stop keeping it permanent first.",
+      });
+    }
     if (command.type === "thread.archive" && thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,

@@ -30,6 +30,7 @@ import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { serverEnvironment } from "../state/server";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -364,6 +365,9 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
 
 export function useThreadActions() {
   const m = useMessages();
+  const updateSettingsMutation = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
     reportFailure: false,
   });
@@ -964,6 +968,13 @@ export function useThreadActions() {
     });
   };
 
+  /** Making a thread permanent takes the place from the environment's previous one. */
+  const setThreadPermanent = (target: ScopedThreadRef, permanent: boolean) =>
+    updateSettingsMutation({
+      environmentId: target.environmentId,
+      input: { patch: { permanentThreadId: permanent ? target.threadId : null } },
+    });
+
   const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string | null } = {}) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1314,6 +1325,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
+    setThreadPermanent,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({
         environmentId: target.environmentId,

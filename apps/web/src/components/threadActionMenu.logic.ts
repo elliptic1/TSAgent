@@ -14,6 +14,8 @@ export type ThreadActionMenuId =
   | "project-settings"
   | "pin"
   | "unpin"
+  | "make-permanent"
+  | "stop-permanent"
   | "settle"
   | "unsettle"
   | "auto-settle"
@@ -118,6 +120,10 @@ export interface ThreadActionMenuState {
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
   readonly isPinned: boolean;
+  /** The permanent thread: nothing here may move it out of its place at the top. */
+  readonly holdsPlace?: boolean | undefined;
+  /** Whether it is the permanent thread. Omitted where this client cannot choose one. */
+  readonly permanent?: boolean | undefined;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
@@ -205,6 +211,18 @@ export function isThreadTriageAction(action: string): boolean {
     action === "unsnooze" ||
     action.startsWith("snooze:")
   );
+}
+
+function permanentMenuItem(
+  permanent: boolean | undefined,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (permanent === undefined) return [];
+  return [
+    permanent
+      ? { id: "stop-permanent", label: resolve(msg("Stop being permanent")), icon: "star-off" }
+      : { id: "make-permanent", label: resolve(msg("Make permanent")), icon: "star" },
+  ];
 }
 
 /** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
@@ -376,7 +394,8 @@ export function buildSidebarThreadMenuItems(
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const status: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    ...(state.supports.pinning
+    ...permanentMenuItem(state.permanent, resolve).map(({ icon: _icon, ...item }) => item),
+    ...(state.supports.pinning && !state.holdsPlace
       ? [
           state.isPinned
             ? {
@@ -386,7 +405,7 @@ export function buildSidebarThreadMenuItems(
             : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
         ]
       : []),
-    ...(state.supports.snooze
+    ...(state.supports.snooze && !state.holdsPlace
       ? [
           state.isSnoozed
             ? {
@@ -401,7 +420,7 @@ export function buildSidebarThreadMenuItems(
               },
         ]
       : []),
-    ...(state.supports.settlement
+    ...(state.supports.settlement && !state.holdsPlace
       ? [
           state.isSettled
             ? {
@@ -419,7 +438,7 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    ...(state.grouped !== undefined
+    ...(state.grouped !== undefined && !state.holdsPlace
       ? [
           {
             id: "group" as const,
@@ -517,11 +536,15 @@ export function buildSidebarThreadMenuItems(
       },
     ],
     [
-      {
-        id: "archive",
-        label: resolve(msg({ context: "verb, archive the thread" })`Archive`),
-        disabled: state.isRunning,
-      },
+      ...(state.holdsPlace
+        ? []
+        : [
+            {
+              id: "archive" as const,
+              label: resolve(msg({ context: "verb, archive the thread" })`Archive`),
+              disabled: state.isRunning,
+            },
+          ]),
       {
         id: "delete",
         label: state.confirmsDelete
@@ -571,14 +594,15 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.supports.pinning
+    ...permanentMenuItem(state.permanent, resolve),
+    ...(state.supports.pinning && !state.holdsPlace
       ? [
           state.isPinned
             ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
         ]
       : []),
-    ...(state.supports.settlement
+    ...(state.supports.settlement && !state.holdsPlace
       ? [
           state.isSettled
             ? {
@@ -589,7 +613,7 @@ export function buildThreadActionMenuItems(
             : { id: "settle" as const, label: resolve(msg("Settle thread")), icon: "circle-check" },
         ]
       : []),
-    ...(state.supports.snooze
+    ...(state.supports.snooze && !state.holdsPlace
       ? [
           state.isSnoozed
             ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "clock" }
@@ -602,7 +626,7 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
-    ...(state.grouped !== undefined
+    ...(state.grouped !== undefined && !state.holdsPlace
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
     {
@@ -661,7 +685,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.supports.autoSettleOptOut
+    ...(state.supports.autoSettleOptOut && !state.holdsPlace
       ? [
           {
             id: "auto-settle" as const,
@@ -695,18 +719,23 @@ export function buildThreadActionMenuItems(
       children: copyChildren(state.branch, resolve),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
-    {
-      id: "archive",
-      label: resolve(msg("Archive thread")),
-      icon: "archive",
-      disabled: state.isRunning,
-      separatorBefore: true,
-    },
+    ...(state.holdsPlace
+      ? []
+      : [
+          {
+            id: "archive" as const,
+            label: resolve(msg("Archive thread")),
+            icon: "archive",
+            disabled: state.isRunning,
+            separatorBefore: true,
+          },
+        ]),
     {
       id: "delete",
       label: resolve(msg({ context: "verb, delete the thread" })`Delete`),
       destructive: true,
       icon: "trash",
+      ...(state.holdsPlace ? { separatorBefore: true } : {}),
     },
   ];
   const items = withShortcutDetails(menuItems, state.shortcutLabel);

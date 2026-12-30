@@ -272,6 +272,8 @@ export interface EnvironmentThreadShell {
   readonly activeOrderKey: string | null;
   readonly activeOrderAt?: string | null;
   readonly group?: OrchestrationV2ThreadShell["group"];
+  /** Set on the thread its environment's `permanentThreadId` setting names. */
+  readonly permanent?: true;
   readonly pullRequests: ReadonlyArray<
     import("@t3tools/contracts/threadPullRequest").ThreadPullRequestLink
   >;
@@ -360,9 +362,12 @@ export function scopeProject(
 
 export type PendingSubagentRequest = "approval" | "user_input";
 
+/** A server shell, marked when its environment's settings name it the permanent thread. */
+export type PresentableThreadShell = OrchestrationV2ThreadShell & { readonly permanent?: true };
+
 export function presentThreadShell(
   environmentId: EnvironmentId,
-  thread: OrchestrationV2ThreadShell,
+  thread: PresentableThreadShell,
   pendingSubagentRequest: PendingSubagentRequest | null = null,
 ): EnvironmentThreadShell {
   const updatedAt = iso(thread.updatedAt);
@@ -473,6 +478,7 @@ export function presentThreadShell(
       ? {}
       : { activeOrderAt: nullableIso(thread.activeOrderAt) }),
     ...(thread.group ? { group: thread.group } : {}),
+    ...(thread.permanent ? { permanent: true } : {}),
     ...(thread.lastVisitedAt === undefined
       ? {}
       : { lastVisitedAt: nullableIso(thread.lastVisitedAt) }),

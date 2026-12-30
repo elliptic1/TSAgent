@@ -234,6 +234,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     const parked = threads.filter(
       (thread) =>
         thread.archivedAt === null &&
+        !thread.permanent &&
         !visible.has(keyOf(thread)) &&
         // Threads in the Started by agents shelf have no order to arrange.
         (thread.settledOverride === "settled" ||

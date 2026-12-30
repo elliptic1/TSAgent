@@ -24,6 +24,11 @@ describe("selectAssistantThread", () => {
     ).toBe(assistant);
   });
 
+  it("prefers the permanent chat over a named one", () => {
+    const permanent = thread({ permanent: true });
+    expect(selectAssistantThread([thread({ title: "Assistant" }), permanent])).toBe(permanent);
+  });
+
   it("falls back to the Hermes thread used last, never an archived one or a subagent", () => {
     const latest = thread({ updatedAt: "2026-12-05T00:00:00.000Z" });
     expect(

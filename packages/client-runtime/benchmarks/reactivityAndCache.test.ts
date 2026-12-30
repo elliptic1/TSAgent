@@ -316,6 +316,7 @@ const measureShellReactivityAndCacheWrites = Effect.fn("reactivityBenchmark.shel
             threadFamilyAtom: familyAtom,
             hiddenThreadTagsAtom: hiddenTagsAtom,
             threadGroupsEnabledAtom: groupsEnabledAtom,
+            permanentThreadIdAtom: () => Atom.make(null),
           });
 
           const ref = { environmentId: host.environmentId, threadId: v2ThreadId };

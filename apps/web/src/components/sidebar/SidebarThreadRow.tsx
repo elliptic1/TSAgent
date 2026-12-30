@@ -55,6 +55,7 @@ import {
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
+  StarIcon,
   TerminalIcon,
   Undo2Icon,
   UnplugIcon,
@@ -1305,6 +1306,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A thread dragged on its own can land in another group, so it drops its tint.
   const groupTint =
     variant === "outline" && props.dragInGroup == null ? props.groupTint : undefined;
+  const permanent = props.section === "permanent";
   const rowSurfaceClassName = cn(
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
@@ -1314,15 +1316,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
       : isSelected || props.sweepAction !== null
         ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-        : hasUnsentDraft
-          ? cn(
-              groupTint ? groupedDraftSurfaceClassName : draftSurfaceClassName,
-              "text-sidebar-foreground",
-            )
-          : shouldRecede
-            ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-            : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
-    shouldRecede &&
+        : permanent
+          ? "bg-primary/10 text-sidebar-foreground hover:bg-primary/16"
+          : hasUnsentDraft
+            ? cn(
+                groupTint ? groupedDraftSurfaceClassName : draftSurfaceClassName,
+                "text-sidebar-foreground",
+              )
+            : shouldRecede
+              ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+    // The bar and tint keep the permanent thread apart from every row below it.
+    permanent &&
+      "before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:z-20 before:w-0.75 before:bg-primary",
+    permanent && props.isActive && "bg-primary/20 light:ring-primary/35",
+    !permanent &&
+      shouldRecede &&
       (status === "preparing" || status === "working") &&
       "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
     isFileDragOver && "ring-1 ring-inset ring-primary/70",
@@ -1515,7 +1524,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
-  const pinIndicator = showPin ? (
+  const pinIndicator = permanent ? (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={gt`Permanent thread`}
+          className="inline-flex shrink-0 items-center text-primary"
+        />
+      }
+      label={
+        <>
+          <T>Permanent thread, always at the top</T>
+        </>
+      }
+    >
+      <StarIcon aria-hidden className="size-3 fill-current" />
+    </SharedTooltipTrigger>
+  ) : showPin ? (
     props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
       <SharedTooltipTrigger
         render={

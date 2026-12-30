@@ -135,6 +135,7 @@ export function canSettleSnoozedThread(input: {
 export function threadTitleActions(thread: EnvironmentThreadShell, now: string) {
   if (
     thread.archivedAt !== null ||
+    thread.permanent ||
     !isListedThreadLineage(thread.lineage) ||
     isProviderNativeSubagentThread(thread.source) ||
     threadHandoffClosesComposer(thread.handoff)
@@ -282,12 +283,17 @@ export function changeThreadSwipe(
 export function resolveThreadSwipeButtons(
   defaults: ReturnType<typeof resolveThreadListSwipeActions>,
   preferences: ThreadSwipePreferences = DEFAULT_THREAD_SWIPES,
-  thread: Pick<EnvironmentThreadShell, "pinnedAt" | "latestRun" | "runtime" | "source">,
+  thread: Pick<
+    EnvironmentThreadShell,
+    "pinnedAt" | "latestRun" | "permanent" | "runtime" | "source"
+  >,
   canOperate: boolean,
   pinningSupported: boolean,
 ) {
-  if (defaults.primary === "unsnooze" || hasDefaultThreadSwipes(preferences)) return defaults;
+  if (!thread.permanent && (defaults.primary === "unsnooze" || hasDefaultThreadSwipes(preferences)))
+    return defaults;
   function resolve(id: ThreadSwipePreferences["full"]) {
+    if (thread.permanent && (id === "settle" || id === "snooze" || id === "pin")) return null;
     if (id === "settle") return defaults.primary;
     if (id === "snooze") return defaults.secondary;
     if (!canOperate) return null;
@@ -309,6 +315,46 @@ function submenuOrSingle<A extends ThreadListMenuAction>(
   return children.length <= 1 ? [...children] : [{ ...group, subactions: [...children] }];
 }
 
+const PERMANENT_THREAD_BLOCKED_ACTIONS: ReadonlySet<string> = new Set([
+  "pin",
+  "unpin",
+  "settle",
+  "unsettle",
+  "snooze",
+  "unsnooze",
+  "archive",
+  "auto-settle",
+  "arrange",
+  "move-up",
+  "move-down",
+  "group-menu",
+  "group:new",
+  "group:remove",
+]);
+
+/** Whether a menu entry would move the permanent thread, which keeps its place until it is cleared. */
+function permanentThreadBlocksAction(id: string | undefined): boolean {
+  return id !== undefined && PERMANENT_THREAD_BLOCKED_ACTIONS.has(id);
+}
+
+/** The menu entry that makes a thread permanent or clears it, where the server has the setting. */
+export function permanentThreadMenuAction(
+  thread: Pick<EnvironmentThreadShell, "permanent" | "lineage" | "archivedAt">,
+  supported: boolean,
+  resolve: M = mSource,
+) {
+  if (!supported || thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return [];
+  return thread.permanent
+    ? [
+        {
+          id: "stop-permanent",
+          title: resolve(msg("Stop being permanent")),
+          image: "star.fill",
+        } as const,
+      ]
+    : [{ id: "make-permanent", title: resolve(msg("Make permanent")), image: "star" } as const];
+}
+
 // Keeps row menus short on both platforms; on iOS a taller menu scrolls and
 // cancels press-drag-release selection, and on Android it covers the screen.
 export function layoutThreadListRowMenuActions<A extends ThreadListMenuAction>(
@@ -319,9 +365,25 @@ export function layoutThreadListRowMenuActions<A extends ThreadListMenuAction>(
     readonly handOff?: readonly A[];
     readonly trailing?: readonly A[];
     readonly destructive?: readonly A[];
+    readonly permanent?: boolean | undefined;
   },
   resolve: M = mSource,
 ): ThreadListMenuGroup<A>[] {
+  if (input.permanent) {
+    const allowed = (actions: readonly A[] = []) =>
+      actions.filter((action) => !permanentThreadBlocksAction(action.id));
+    return layoutThreadListRowMenuActions(
+      {
+        ...input,
+        permanent: false,
+        direct: allowed(input.direct),
+        secondary: allowed(input.secondary),
+        organize: allowed(input.organize),
+        trailing: allowed(input.trailing),
+      },
+      resolve,
+    );
+  }
   const moreSubactions: ThreadListMenuGroup<A>[] = [
     ...(input.secondary ?? []),
     ...submenuOrSingle(
@@ -464,6 +526,7 @@ export function getThreadListOrderedSection(input: {
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
     const section = resolveThreadListSection({
+      permanent: thread.permanent,
       snoozed,
       settled,
       pinned: thread.pinnedAt != null,
@@ -1189,6 +1252,7 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
     const reorderSupported =
+      !item.thread.permanent &&
       !item.snoozed &&
       (item.pinned
         ? input.pinReorderEnvironmentIds?.has(item.thread.environmentId) === true
@@ -1242,16 +1306,20 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   const folders = input.projectFolders;
   // Folders list only the active section, whose rows have no headings.
   const pinnedEnd = folders?.[0]?.startIndex ?? activeEnd;
+  const permanentEnd = threadItems.filter(
+    (entry) => entry.type === "list-thread" && entry.item.thread.permanent,
+  ).length;
   const result: ThreadListRowItem<P>[] = [
+    ...threadItems.slice(0, permanentEnd),
     ...pendingItems,
     ...(folders != null
       ? [
-          ...section(0, pinnedEnd, ["pinned"]),
+          ...section(permanentEnd, pinnedEnd, ["pinned"]),
           ...spliceProjectFolderListItems(threadItems, activeEnd, folders, shelfDisabled).slice(
             pinnedEnd,
           ),
         ]
-      : section(0, activeEnd, ["pinned", "active"])),
+      : section(permanentEnd, activeEnd, ["pinned", "active"])),
   ];
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
@@ -1501,6 +1569,12 @@ export function buildThreadListItems(input: {
       });
     }
   };
+  push(
+    "permanent",
+    partition.permanentThreads,
+    { variant: "card", snoozed: false, pinned: false },
+    null,
+  );
   push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
   let folders: ThreadListProjectFolder[] | null = null;
   if (projectFolders !== null) {

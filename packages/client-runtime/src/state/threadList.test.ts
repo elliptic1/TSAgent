@@ -42,4 +42,25 @@ describe("partitionThreadList", () => {
       "late",
     ]);
   });
+
+  it("keeps the permanent thread in its own section over every state it could be in", () => {
+    const permanent = { ...shell("permanent", null), permanent: true as const };
+    const partition = partitionThreadList({
+      threads: [
+        shell("other", null),
+        { ...permanent, settledOverride: "settled", pinnedAt: "2026-04-10T00:00:00.000Z" },
+      ],
+      now: "2026-04-10T12:00:00.000Z",
+      workingShelfEnabled: true,
+      isWorking: () => true,
+      heldRow: { key: "env-a:permanent", section: "settled" },
+      overrideThread: (thread) => ({ section: "snoozed", thread }),
+    });
+
+    expect(partition.permanentThreads.map((thread) => thread.id)).toEqual(["permanent"]);
+    expect(partition.snoozedThreads.map((thread) => thread.id)).toEqual(["other"]);
+    expect(partition.pinnedThreads).toEqual([]);
+    expect(partition.settledThreads).toEqual([]);
+    expect(partition.searchableThreads[0]?.id).toBe("permanent");
+  });
 });

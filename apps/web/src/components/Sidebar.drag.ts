@@ -222,6 +222,7 @@ export function createSidebarSortingStrategy(input: {
       }
     }
     const groups: Record<SidebarSection, Row[]> = {
+      permanent: [],
       pinned: [],
       active: [],
       working: [],

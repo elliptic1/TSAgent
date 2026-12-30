@@ -20,6 +20,7 @@ import type {
 import {
   canSettleSnoozedThread,
   layoutThreadListRowMenuActions,
+  permanentThreadMenuAction,
   resolveThreadListProviderDrivers,
   resolveThreadListRowStatus,
   resolveThreadListSnoozeGateExpiryMs,
@@ -565,6 +566,7 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
     { name: "exclamationmark.triangle", size: 11, color: attention },
     { name: "tray.and.arrow.up", size: 12, color: tone.muted },
     { name: "pin", size: 11, color: tone.muted },
+    { name: "star.fill", size: 12, color: tone.status ?? theme.primary },
     ...[theme.muted, theme.online, theme.closed, theme.merged].map((color) => ({
       name: "square.3.layers.3d",
       size: 12,
@@ -938,12 +940,14 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || hostPressure !== null ? (
+        props.hasQueuedMessages || props.pinned || thread.permanent || hostPressure !== null ? (
           <>
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
-            {props.pinned ? (
+            {thread.permanent ? (
+              <Icon name="star.fill" size={12} color={tone.status ?? theme.primary} />
+            ) : props.pinned ? (
               <Icon name="pin" size={11} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
             {hostPressure === null ? null : (
@@ -1101,7 +1105,9 @@ function defaultThreadCard(
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
-          {props.pinned ? (
+          {thread.permanent ? (
+            <Icon name="star.fill" size={12} color={tone.status ?? theme.primary} />
+          ) : props.pinned ? (
             <Icon name="pin" size={11} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
           {live.hostPressure === null ? null : (
@@ -1380,6 +1386,10 @@ function ThreadListRowView(props: ThreadRowData) {
       case "unpin":
         void Actions.unpinThread(thread);
         return;
+      case "make-permanent":
+      case "stop-permanent":
+        void Actions.setThreadPermanent(thread, id === "make-permanent");
+        return;
       case "auto-settle:enabled":
         void Actions.setThreadAutoSettle(thread, true);
         return;
@@ -1526,20 +1536,27 @@ function ThreadListRowView(props: ThreadRowData) {
         config?.environment.capabilities.threadProjectFromScratch === true,
       canGroupThreads,
       threadGroups,
+      canSetPermanentThread:
+        canOperate &&
+        appAtomRegistry.get(
+          serverEnvironment.updateSettings.permissionAtom(thread.environmentId),
+        ) &&
+        config?.environment.capabilities.permanentThread === true,
       resolve: m,
     });
     return triageOnly ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id)) : menu;
   };
 
-  const customButtons = hasDefaultThreadSwipes(context.threadSwipes)
-    ? null
-    : resolveThreadSwipeButtons(
-        resolveSwipeActions(),
-        context.threadSwipes,
-        thread,
-        canOperate,
-        context.pinningSupported,
-      );
+  const customButtons =
+    !thread.permanent && hasDefaultThreadSwipes(context.threadSwipes)
+      ? null
+      : resolveThreadSwipeButtons(
+          resolveSwipeActions(),
+          context.threadSwipes,
+          thread,
+          canOperate,
+          context.pinningSupported,
+        );
   const canSwipe =
     (customButtons?.primary !== null || customButtons.secondary !== null) &&
     (canOperate || (triageOnly && TRIAGE_ACTION_IDS.has(resolveSwipeActions().primary)));
@@ -1885,6 +1902,20 @@ function ThreadListRowView(props: ThreadRowData) {
       : rowStyles.screenBg;
   const rowContent = (
     <>
+      {thread.permanent ? (
+        <>
+          <View
+            isUserInteractionEnabled={false}
+            layout={PERMANENT_TINT_LAYOUT}
+            style={{ background: themeColorWithAlpha(theme.primary, 0.12) }}
+          />
+          <View
+            isUserInteractionEnabled={false}
+            layout={PERMANENT_BAR_LAYOUT}
+            style={{ background: theme.primary }}
+          />
+        </>
+      ) : null}
       {outline?.color ? (
         <ThreadGroupTint
           color={outline.color}
@@ -1958,6 +1989,21 @@ function ThreadListRowView(props: ThreadRowData) {
 
 export const ThreadListRow = memo(ThreadListRowView, threadRowsEqual);
 
+const PERMANENT_TINT_LAYOUT = {
+  position: "absolute",
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: 0,
+} as const;
+const PERMANENT_BAR_LAYOUT = {
+  position: "absolute",
+  left: 0,
+  top: 0,
+  bottom: 0,
+  width: 4,
+} as const;
+
 const SWIPE_BUTTONS = {
   snooze: {
     label: msg({ context: "verb, thread action" })`Snooze`,
@@ -2016,6 +2062,7 @@ function threadRowMenu(input: {
   readonly canTurnIntoProject: boolean;
   readonly canGroupThreads: boolean;
   readonly threadGroups: ReadonlyArray<ThreadGroup>;
+  readonly canSetPermanentThread: boolean;
   readonly resolve: MessageResolver;
 }): MenuEntry[] {
   const { thread, context, resolve: m } = input;
@@ -2030,7 +2077,13 @@ function threadRowMenu(input: {
     title: m(msg({ context: "verb, thread action" })`Archive`),
     image: "archivebox",
   };
+  const permanent: RowMenuAction[] = permanentThreadMenuAction(
+    thread,
+    input.canSetPermanentThread,
+    m,
+  );
   const quickTail: RowMenuAction[] = [
+    ...(thread.permanent ? permanent : []),
     {
       id: "select",
       title: m(msg({ context: "verb, enters multi-select mode for threads" })`Select`),
@@ -2148,6 +2201,7 @@ function threadRowMenu(input: {
   })();
   const groupsUnderMore = Platform.OS === "ios";
   const organizeBase: RowMenuAction[] = [
+    ...(thread.permanent ? [] : permanent),
     ...(groupsUnderMore ? [] : groupMenuItems),
     ...(input.canMoveWorkspace
       ? [
@@ -2202,6 +2256,7 @@ function threadRowMenu(input: {
     secondary: groupsUnderMore ? [...secondaryMeta, ...groupMenuItems] : secondaryMeta,
     handOff,
     destructive: [DELETE],
+    permanent: thread.permanent,
   };
   const trailingWithArchive = [...copy, ...autoSettle, ARCHIVE];
   const layout = (parts: Parameters<typeof layoutThreadListRowMenuActions<RowMenuAction>>[0]) =>

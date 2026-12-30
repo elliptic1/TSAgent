@@ -129,6 +129,7 @@ import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
+import { setThreadPermanent } from "./setThreadPermanent";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import {
   addThreadToNewGroup,
@@ -142,6 +143,7 @@ import type { BulkThreadListHandlers } from "./ThreadListSelectionBar";
 import {
   canSettleSnoozedThread,
   layoutThreadListRowMenuActions,
+  permanentThreadMenuAction,
   resolveThreadListProviderStack,
   resolveThreadListRowStatus,
   resolveThreadListSnoozeGateExpiryMs,
@@ -1558,6 +1560,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly canMoveThreads: boolean;
   /** The thread's machine has Thread groups on and this connection may change its threads. */
   readonly canGroupThreads?: boolean;
+  /** This connection may choose the machine's permanent thread. */
+  readonly canSetPermanentThread?: boolean;
   /** The listed groups by name, for Add to group. */
   readonly threadGroups?: ReadonlyArray<ThreadGroup>;
   readonly reorderSupported?: boolean;
@@ -1714,10 +1718,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
     m,
   );
-  const rowAccessibilityLabel =
-    hostPressure === null
-      ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+  const rowAccessibilityLabel = [
+    baseAccessibilityLabel,
+    ...(thread.permanent ? [gt`Permanent thread`] : []),
+    ...(hostPressure === null ? [] : [hostPressure.title]),
+  ].join(", ");
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -1971,6 +1976,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ...(grouped ? [{ id: "group:remove", title: gt`Remove from group`, image: "minus" }] : []),
     ];
   }, [gt, props.canGroupThreads, props.threadGroups, thread.group]);
+  const permanentMenuItems = useMemo<MenuAction[]>(
+    () => permanentThreadMenuAction(thread, props.canSetPermanentThread === true, m),
+    [m, props.canSetPermanentThread, thread],
+  );
   const canMarkUnread = canMarkThreadUnread(thread);
   const secondaryMetaItems = useMemo<MenuAction[]>(
     () => [
@@ -1993,6 +2002,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       title: m(action.title),
     });
     const quickTail: MenuAction[] = [
+      ...(thread.permanent ? permanentMenuItems : []),
       ...(onStartMultiSelect
         ? [
             {
@@ -2012,6 +2022,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     // submenu would lose its children there.
     const groupsUnderMore = Platform.OS === "ios";
     const organizeBase: MenuAction[] = [
+      ...(thread.permanent ? [] : permanentMenuItems),
       ...(groupsUnderMore ? [] : groupMenuItems),
       ...(canMoveWorkspace
         ? [
@@ -2067,6 +2078,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     const shared = {
       secondary: groupsUnderMore ? [...secondaryMetaItems, ...groupMenuItems] : secondaryMetaItems,
       handOff: handOffActions,
+      permanent: thread.permanent,
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
     if (snoozedRow) {
@@ -2153,6 +2165,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     onStartMultiSelect,
     thread.runtime,
     canUnsettle,
+    permanentMenuItems,
     pinMenuItems,
     props.settlementSupported,
     reorderMenuItems,
@@ -2163,6 +2176,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     m,
     swipeActions.secondary,
     thread.branch,
+    thread.permanent,
     thread.settledOverride,
   ]);
   const handleMenuAction = useCallback(
@@ -2186,6 +2200,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
       if (nativeEvent.event === "pin") handlePin();
       if (nativeEvent.event === "unpin") handleUnpin();
+      if (nativeEvent.event === "make-permanent") void setThreadPermanent(thread, true);
+      if (nativeEvent.event === "stop-permanent") void setThreadPermanent(thread, false);
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);
       if (nativeEvent.event === "auto-settle:disabled") handleSetAutoSettle(false);
       if (nativeEvent.event === "arrange") appAtomRegistry.set(threadArrangementOpenAtom, true);
@@ -2456,7 +2472,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   };
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
+  const hasTopTrailing = Boolean(
+    props.hasQueuedMessages || pinnedRow || thread.permanent || hostPressure,
+  );
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
   ) : showsWoke ? (
@@ -2548,7 +2566,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         hasTopTrailing ? (
           <>
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-            {pinnedRow ? (
+            {thread.permanent ? (
+              <SymbolView
+                name="star.fill"
+                size={12}
+                tintColorClassName={
+                  selected ? selectedThreadRowColors.iconTintClassName : "accent-primary"
+                }
+                type="monochrome"
+              />
+            ) : pinnedRow ? (
               <SymbolView
                 name="pin"
                 size={11}
@@ -2712,6 +2739,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         {...rowPress(close)}
         style={cardStyle}
       >
+        {thread.permanent ? (
+          <>
+            <View
+              pointerEvents="none"
+              className="absolute inset-0 bg-primary"
+              style={{ opacity: 0.12 }}
+            />
+            <View pointerEvents="none" className="absolute inset-y-0 left-0 w-1 bg-primary" />
+          </>
+        ) : null}
         {props.outline?.color ? (
           <ThreadGroupTint color={props.outline.color} end={props.groupEnd === true} />
         ) : null}

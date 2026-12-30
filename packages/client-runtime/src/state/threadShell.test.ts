@@ -74,6 +74,9 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
       ]),
     ),
   });
+  const permanentThreadIdAtom = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<ThreadId | null>(null),
+  );
   return {
     registry: AtomRegistry.make(),
     snapshotAtom,
@@ -82,6 +85,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     shellStateAtom,
     threadFamilyAtom,
     threadGroupsEnabledAtom,
+    permanentThreadIdAtom,
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
       snapshotAtom,
@@ -90,6 +94,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
       threadFamilyAtom,
       hiddenThreadTagsAtom: () => Atom.make(null),
       threadGroupsEnabledAtom,
+      permanentThreadIdAtom,
     }),
   };
 }
@@ -117,6 +122,38 @@ describe("v2 thread shell lists", () => {
 
     registry.set(threadGroupsEnabledAtom(remoteEnvironmentId), true);
     expect(groups()).toEqual([group, group]);
+  });
+
+  it("marks the thread its machine names permanent, until the setting is cleared", () => {
+    const { registry, threads, snapshotAtom, permanentThreadIdAtom } = makeHarness([
+      environmentId,
+      remoteEnvironmentId,
+    ]);
+    const group = { id: "launch", name: "Launch week" };
+    for (const id of [environmentId, remoteEnvironmentId]) {
+      registry.set(snapshotAtom(id), {
+        ...v2ShellSnapshot,
+        threads: [{ ...v2ThreadShell, group }],
+      });
+    }
+    const rows = () =>
+      registry
+        .get(threads.threadShellsAtom)
+        .map((thread) => [thread.permanent ?? false, thread.group ?? null]);
+    const remoteRef = { environmentId: remoteEnvironmentId, threadId: v2ThreadShell.id };
+
+    registry.set(permanentThreadIdAtom(remoteEnvironmentId), v2ThreadShell.id);
+    expect(rows()).toEqual([
+      [false, group],
+      [true, null],
+    ]);
+    expect(registry.get(threads.threadShellAtom(remoteRef))?.permanent).toBe(true);
+
+    registry.set(permanentThreadIdAtom(remoteEnvironmentId), null);
+    expect(rows()).toEqual([
+      [false, group],
+      [false, group],
+    ]);
   });
 
   it("hides a moved thread's copy only once its continuation is known to be archived or deleted", () => {

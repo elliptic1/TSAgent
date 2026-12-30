@@ -3738,6 +3738,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.equal(pinnedProjection.thread.settledOverride, "active");
       assert.isNotNull(pinnedProjection.thread.unsettledAt);
 
+      yield* settings.updateSettings({ permanentThreadId: threadId });
+      for (const type of ["thread.archive", "thread.settle", "thread.unpin"] as const) {
+        const rejected = yield* orchestrator
+          .dispatch({
+            type,
+            commandId: CommandId.make(`runtime-layer-permanent-${type}`),
+            threadId,
+          })
+          .pipe(Effect.flip);
+        assert.match(String(rejected.cause), /permanent thread/);
+      }
+      yield* settings.updateSettings({ permanentThreadId: null });
+
       const archive = yield* orchestrator.dispatch({
         type: "thread.archive",
         commandId: CommandId.make("runtime-layer-lifecycle-archive"),

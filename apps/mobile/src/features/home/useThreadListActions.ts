@@ -826,7 +826,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
     const current = shells.find(
       (row) => row.id === thread.id && row.environmentId === thread.environmentId,
     );
-    if (!current || current.archivedAt !== null) return false;
+    if (!current || current.archivedAt !== null || current.permanent) return false;
     thread = current;
     const section =
       typeof direction === "object" && direction.section !== undefined

@@ -1,3 +1,4 @@
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -40,6 +41,7 @@ import { environmentProjects } from "./projects";
 import { useEnvironmentQuery } from "./query";
 import { environmentPresentations } from "./presentation";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
+import { readEnvironmentScope } from "./session";
 import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
@@ -605,6 +607,14 @@ export function readEnvironmentSupportsAutoSettleOptOut(environmentId: Environme
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .threadAutoSettleOptOut === true
+  );
+}
+
+/** Whether this client may choose the environment's permanent thread. */
+export function readCanSetPermanentThread(environmentId: EnvironmentId): boolean {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .permanentThread === true && readEnvironmentScope(environmentId, AuthSettingsWriteScope)
   );
 }
 

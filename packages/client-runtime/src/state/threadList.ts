@@ -36,7 +36,14 @@ import {
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
 
-export type ThreadListSection = "pinned" | "active" | "working" | "agents" | "snoozed" | "settled";
+export type ThreadListSection =
+  | "permanent"
+  | "pinned"
+  | "active"
+  | "working"
+  | "agents"
+  | "snoozed"
+  | "settled";
 
 export type VisibleThreadListThread = Pick<
   EnvironmentThreadShell,
@@ -154,12 +161,14 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
 }
 
 export function resolveThreadListSection(input: {
+  readonly permanent?: boolean | undefined;
   readonly snoozed: boolean;
   readonly settled: boolean;
   readonly pinned: boolean;
   readonly working?: boolean | undefined;
   readonly startedByAgents?: boolean | undefined;
 }): ThreadListSection {
+  if (input.permanent) return "permanent";
   if (input.snoozed) return "snoozed";
   if (input.settled) return "settled";
   if (input.pinned) return "pinned";
@@ -188,6 +197,7 @@ export type PartitionableThread = Pick<
   | "pendingGuestMessageCount"
   | "pendingSubagentRequest"
   | "pendingUserInputAt"
+  | "permanent"
   | "pinOrderKey"
   | "pinnedAt"
   | "projectId"
@@ -236,6 +246,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
 
 export interface ThreadListPartition<T> {
   readonly visibleThreads: readonly T[];
+  /** Each environment's permanent thread, above every other section. */
+  readonly permanentThreads: readonly T[];
   readonly pinnedThreads: readonly T[];
   readonly activeThreads: readonly T[];
   readonly workingThreads: readonly T[];
@@ -257,16 +269,21 @@ export function partitionThreadList<T extends PartitionableThread>(
   const workingShelfEnabled = input.workingShelfEnabled === true;
   const checkWorking = input.isWorking ?? isThreadWorking;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
+  const permanent: T[] = [];
   const pinned: T[] = [];
   const active: T[] = [];
   const working: T[] = [];
   const agents: T[] = [];
   const snoozed: T[] = [];
   const settled: T[] = [];
-  const sections = { pinned, active, working, agents, snoozed, settled };
+  const sections = { permanent, pinned, active, working, agents, snoozed, settled };
 
   for (const thread of visibleThreads) {
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    if (thread.permanent) {
+      permanent.push(thread);
+      continue;
+    }
     const overridden = input.overrideThread?.(thread, key) ?? null;
     const section = input.heldRow?.key === key ? input.heldRow.section : overridden?.section;
     if (section !== undefined) {
@@ -319,6 +336,7 @@ export function partitionThreadList<T extends PartitionableThread>(
 
   return {
     visibleThreads,
+    permanentThreads: permanent,
     pinnedThreads,
     activeThreads,
     workingThreads,
@@ -326,6 +344,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     snoozedThreads,
     settledThreads,
     searchableThreads: [
+      ...permanent,
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,

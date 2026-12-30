@@ -18,7 +18,11 @@ import * as Atom from "effect/reactivity/Atom";
 import { sameData, sameDataIgnoring } from "./sameData.ts";
 import { getShellArrayReplacementIndex } from "./shellReducer.ts";
 
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import type {
+  EnvironmentThreadShell,
+  PendingSubagentRequest,
+  PresentableThreadShell,
+} from "./models.ts";
 import {
   delegatedChildIsWorking,
   presentThreadShell,
@@ -527,6 +531,8 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  /** The environment's permanent thread, which lists alone above every other thread. */
+  readonly permanentThreadIdAtom: (environmentId: EnvironmentId) => Atom.Atom<ThreadId | null>;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -611,9 +617,11 @@ export function createEnvironmentThreadShellAtoms(input: {
 
   // One copy for each thread, so rows keep their identity between snapshots.
   const ungrouped = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
+  const permanent = new WeakMap<OrchestrationV2ThreadShell, PresentableThreadShell>();
   const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): ReadonlyArray<OrchestrationV2ThreadShell> => {
-      let threads = get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
+    Atom.make((get): ReadonlyArray<PresentableThreadShell> => {
+      let threads: ReadonlyArray<PresentableThreadShell> =
+        get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
       if (
         !get(input.threadGroupsEnabledAtom(environmentId)) &&
         threads.some((thread) => thread.group)
@@ -624,6 +632,20 @@ export function createEnvironmentThreadShellAtoms(input: {
           if (!copy) ungrouped.set(thread, (copy = { ...thread, group: null }));
           return copy;
         });
+      }
+      const permanentThreadId = get(input.permanentThreadIdAtom(environmentId));
+      const permanentIndex =
+        permanentThreadId === null
+          ? -1
+          : threads.findIndex((thread) => thread.id === permanentThreadId);
+      if (permanentIndex >= 0) {
+        const thread = threads[permanentIndex]!;
+        let copy = permanent.get(thread);
+        // It lists apart from its group, so no heading may claim it.
+        if (!copy) permanent.set(thread, (copy = { ...thread, group: null, permanent: true }));
+        const marked = [...threads];
+        marked[permanentIndex] = copy;
+        threads = marked;
       }
       // A family changes the list and its visibility filter together. Publish inside
       // the batch so subscribers never see new children with the old hidden keys.

@@ -175,18 +175,18 @@ export function resolveBulkThreadActions(input: {
     const titleRegenSupported = input.titleRegenerationEnvironmentIds.has(envId);
     const isSnoozed = snoozeSupported && effectiveSnoozed(thread, { now: input.now });
 
-    if (canTriage && settlementSupported) {
+    if (canTriage && settlementSupported && !thread.permanent) {
       if (thread.settledOverride === "settled") {
         if (input.queuedThreadKeys?.has(key) !== true) unsettle.push(thread);
       } else {
         settle.push(thread);
       }
     }
-    if (canTriage && snoozeSupported) {
+    if (canTriage && snoozeSupported && !thread.permanent) {
       if (isSnoozed) unsnooze.push(thread);
       if (canSnooze(thread, { now: input.now })) snooze.push(thread);
     }
-    if (canOperate && pinningSupported) {
+    if (canOperate && pinningSupported && !thread.permanent) {
       if (thread.pinnedAt != null) unpin.push(thread);
       else pin.push(thread);
     }
@@ -196,7 +196,7 @@ export function resolveBulkThreadActions(input: {
     if (canOperate && canMarkThreadUnread(thread)) {
       markUnread.push(thread);
     }
-    if (canOperate && threadRuntimeCanArchive(thread.runtime)) {
+    if (canOperate && !thread.permanent && threadRuntimeCanArchive(thread.runtime)) {
       archive.push(thread);
     }
     if (canOperate) {

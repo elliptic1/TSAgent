@@ -85,6 +85,28 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
+  it.each([buildThreadActionMenuItems, buildSidebarThreadMenuItems])(
+    "offers the permanent thread a way out and nothing that would move it",
+    (build) => {
+      const ids = (permanent: boolean) =>
+        build({
+          ...baseState,
+          grouped: false,
+          isPinned: true,
+          confirmsDelete: true,
+          holdsPlace: permanent,
+          permanent,
+        }).map((item) => item.id);
+
+      expect(ids(false)).toEqual(
+        expect.arrayContaining(["make-permanent", "unpin", "settle", "snooze", "archive"]),
+      );
+      const moves = ["unpin", "settle", "snooze", "archive", "auto-settle", "group", "organize"];
+      expect(ids(true).filter((id) => moves.includes(id))).toEqual([]);
+      expect(ids(true)).toEqual(expect.arrayContaining(["stop-permanent", "delete"]));
+    },
+  );
+
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,
