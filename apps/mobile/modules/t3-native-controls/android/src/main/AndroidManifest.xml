@@ -8,6 +8,7 @@
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <!-- Jobs that need a network require it. -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
   <queries>
     <intent>
       <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
@@ -19,6 +20,10 @@
     </intent>
   </queries>
   <application>
+    <service
+      android:name="com.t3tools.media.BackgroundDownloadJob"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
     <service
       android:name="expo.modules.t3nativecontrols.ApkInstallService"
       android:exported="false"
