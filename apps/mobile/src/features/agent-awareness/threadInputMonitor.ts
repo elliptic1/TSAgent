@@ -9,7 +9,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import { syncAndroidThreadInputs } from "./androidNotifications";
-import { threadInputNotifications } from "./threadInputNotification";
+import { threadInputNotifications, userOnlyCardNotifications } from "./threadInputNotification";
 
 const snapshotAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
@@ -31,11 +31,12 @@ const snapshotAtom = Atom.make((get) => {
       thread.source.pendingRuntimeRequest.kind === "auth_refresh"
     )
       return [];
+    const cards = userOnlyCardNotifications(thread, thread.source.pendingRuntimeRequest);
     const ref = { environmentId: thread.environmentId, threadId: thread.id };
     const pending = get(environmentThreadDetails.pendingRequestsAtom(ref));
     if (!pending || get(environmentThreadDetails.statusAtom(ref)) !== "live") {
       incomplete.add(thread.environmentId);
-      return [];
+      return cards;
     }
     const result = get(environmentSession.sessionStateAtom(thread.environmentId));
     const session = Option.getOrNull(AsyncResult.value(result));
@@ -43,9 +44,12 @@ const snapshotAtom = Atom.make((get) => {
       result._tag !== "Failure" &&
       session !== null &&
       sessionGrantsScope(session, AuthOrchestrationOperateScope);
-    return threadInputNotifications(thread, pending).map((item) =>
-      canRespond ? item : { ...item, actions: [], allowReply: false },
-    );
+    return [
+      ...cards,
+      ...threadInputNotifications(thread, pending).map((item) =>
+        canRespond ? item : { ...item, actions: [], allowReply: false },
+      ),
+    ];
   });
   return {
     items,

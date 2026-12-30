@@ -2,6 +2,7 @@ import { msg } from "gt-react-native";
 import { m as resolveCopy } from "../../i18n/messages";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2PendingRuntimeRequestSummary } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 
 export interface ThreadInputNotification {
@@ -21,17 +22,14 @@ type Thread = {
   readonly title: string;
 };
 
-/** Only offer answers that can be submitted completely without opening a form. */
-export function threadInputNotifications(
+function notificationFor(
   thread: Thread,
-  pending: PendingThreadRequests,
-): ThreadInputNotification[] {
-  const item = (
-    requestId: RuntimeRequestId,
-    body: string,
-    actions: ThreadInputNotification["actions"],
-    allowReply = false,
-  ): ThreadInputNotification => ({
+  requestId: RuntimeRequestId,
+  body: string,
+  actions: ThreadInputNotification["actions"] = [],
+  allowReply = false,
+): ThreadInputNotification {
+  return {
     key: JSON.stringify([thread.environmentId, thread.id, requestId]),
     environmentId: thread.environmentId,
     threadId: thread.id,
@@ -40,10 +38,36 @@ export function threadInputNotifications(
     body,
     actions,
     allowReply,
-  });
+  };
+}
+
+/**
+ * A secret, sign-in, browser or link card. These are turn items, not runtime requests, so only the
+ * shell's summary announces them. They open the thread: a secret must not be typed in a notification.
+ */
+export function userOnlyCardNotifications(
+  thread: Thread,
+  request: OrchestrationV2PendingRuntimeRequestSummary | null,
+): ThreadInputNotification[] {
+  if (request?.userOnly !== true) return [];
+  return [
+    notificationFor(
+      thread,
+      request.id,
+      resolveCopy(msg("The agent is waiting for something only you can do. Tap to open the card.")),
+    ),
+  ];
+}
+
+/** Only offer answers that can be submitted completely without opening a form. */
+export function threadInputNotifications(
+  thread: Thread,
+  pending: PendingThreadRequests,
+): ThreadInputNotification[] {
   return [
     ...pending.approvals.map((request) =>
-      item(
+      notificationFor(
+        thread,
         request.requestId,
         request.detail || request.reason || "Approval needed. Tap to review the request.",
         request.responseCapability !== "live"
@@ -78,7 +102,7 @@ export function threadInputNotifications(
       const body =
         request.questions.map((q) => q.question).join("\n\n") ||
         "Your input is needed. Tap to open the thread.";
-      return item(request.requestId, body, actions, allowReply);
+      return notificationFor(thread, request.requestId, body, actions, allowReply);
     }),
   ];
 }

@@ -4,7 +4,12 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { EnvironmentId, ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
-import { threadInputNotifications, threadInputResponse } from "./threadInputNotification";
+import * as DateTime from "effect/DateTime";
+import {
+  threadInputNotifications,
+  threadInputResponse,
+  userOnlyCardNotifications,
+} from "./threadInputNotification";
 
 const thread = {
   environmentId: EnvironmentId.make("env-a"),
@@ -119,6 +124,20 @@ describe("thread input notifications", () => {
     };
     expect(threadInputNotifications(thread, warned)[0]?.actions).toEqual([]);
     expect(threadInputResponse(warned, requestId, "accept", "")).toBeNull();
+  });
+  it("announces a card only the user can answer, without inline answers", () => {
+    const request = {
+      id: requestId,
+      kind: "user_input" as const,
+      createdAt: DateTime.makeUnsafe("2026-12-29T00:00:00Z"),
+      blocking: true,
+    };
+    expect(userOnlyCardNotifications(thread, { ...request, userOnly: true })).toEqual([
+      expect.objectContaining({ requestId, title: "My thread", actions: [], allowReply: false }),
+    ]);
+    // An ordinary question is announced from the thread's own requests, never twice.
+    expect(userOnlyCardNotifications(thread, request)).toEqual([]);
+    expect(userOnlyCardNotifications(thread, null)).toEqual([]);
   });
   it("scopes notifications independently across environments and threads", () => {
     const first = threadInputNotifications(thread, pending())[0]!;
