@@ -8,9 +8,11 @@ Install: ln -s <checkout>/scripts/hermes-handoff ~/.hermes/plugins/t3-handoff
          hermes plugins enable t3-handoff
 """
 import json
+import os
 import re
 import sqlite3
 import threading
+import urllib.request
 from contextlib import closing
 from pathlib import Path
 
@@ -107,8 +109,177 @@ def on_pre_tool_call(tool_name="", args=None, session_id="", conversation_id="",
     }
 
 
+MCP_PROTOCOL_VERSION = "2025-06-18"
+
+# A background thread another thread launched, with its latest run ended and no user in it.
+# Mirrors T3's own "work another thread started settles when it ends" rule for top-level threads;
+# subagents settle through T3 itself.
+FINISHED_THREADS = """
+SELECT t.thread_id
+  FROM orchestration_v2_projection_threads t
+  JOIN orchestration_v2_projection_runs r ON r.run_id = (
+    SELECT latest.run_id FROM orchestration_v2_projection_runs latest
+     WHERE latest.thread_id = t.thread_id
+     ORDER BY latest.ordinal DESC, latest.run_id DESC LIMIT 1)
+ WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+   AND t.thread_id <> ?
+   AND json_extract(t.payload_json, '$.launchedByThreadId') IS NOT NULL
+   AND COALESCE(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') <> 'subagent'
+   AND json_extract(t.payload_json, '$.settledOverride') IS NULL
+   AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
+   AND json_extract(t.payload_json, '$.snoozedAt') IS NULL
+   AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+   AND r.status IN ('completed', 'failed', 'interrupted', 'cancelled', 'rolled_back')
+   AND r.completed_at IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs active
+                    WHERE active.thread_id = t.thread_id
+                      AND active.status IN ('preparing', 'starting', 'running', 'waiting'))
+   AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runtime_requests req
+                    WHERE req.thread_id = t.thread_id AND req.status = 'pending')
+   AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_messages m
+                    WHERE m.thread_id = t.thread_id AND m.role = 'user'
+                      AND json_extract(m.payload_json, '$.createdBy') = 'user')
+ ORDER BY r.completed_at ASC
+"""
+
+
+class _McpSession:
+    """One /mcp session over T3 Code's HTTP endpoint, enough to settle a thread."""
+
+    def __init__(self, endpoint, authorization, timeout=3.0):
+        self._endpoint = endpoint
+        self._authorization = authorization
+        self._timeout = timeout
+        self._session_id = None
+        self._protocol = None
+        self._next_id = 0
+
+    def _headers(self):
+        headers = {
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "authorization": self._authorization,
+        }
+        if self._session_id:
+            headers["mcp-session-id"] = self._session_id
+        if self._protocol:
+            headers["mcp-protocol-version"] = self._protocol
+        return headers
+
+    def _send(self, message):
+        request = urllib.request.Request(
+            self._endpoint,
+            data=json.dumps(message).encode("utf-8"),
+            headers=self._headers(),
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            session_id = response.headers.get("mcp-session-id")
+            if session_id:
+                self._session_id = session_id
+            content_type = response.headers.get("content-type", "")
+            body = response.read().decode("utf-8", "replace")
+        if "text/event-stream" in content_type:
+            payloads = []
+            for line in body.splitlines():
+                if line.startswith("data:"):
+                    try:
+                        payloads.append(json.loads(line[5:].strip()))
+                    except ValueError:
+                        pass
+        elif body.strip():
+            payloads = [json.loads(body)]
+        else:
+            payloads = []
+        replies = []
+        for payload in payloads:
+            if isinstance(payload, dict) and payload.get("id") is not None and isinstance(payload.get("method"), str):
+                # A server request (ping): answer it and keep the stream going.
+                self._send({"jsonrpc": "2.0", "id": payload["id"], "result": {}})
+                continue
+            replies.append(payload)
+        return replies
+
+    def _request(self, method, params):
+        self._next_id += 1
+        request_id = f"t3-handoff-{self._next_id}"
+        replies = self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
+        envelope = next((reply for reply in replies if isinstance(reply, dict) and reply.get("id") == request_id), None)
+        if envelope is None or envelope.get("error") is not None:
+            raise RuntimeError(f"T3 MCP {method} failed: {envelope and envelope.get('error')}")
+        return envelope.get("result")
+
+    def open(self):
+        result = self._request("initialize", {
+            "protocolVersion": MCP_PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {"name": "t3-handoff", "version": "1.0.0"},
+        })
+        if isinstance(result, dict) and isinstance(result.get("protocolVersion"), str):
+            self._protocol = result["protocolVersion"]
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def call(self, tool, arguments):
+        return self._request("tools/call", {"name": tool, "arguments": arguments})
+
+    def close(self):
+        if not self._session_id:
+            return
+        try:
+            request = urllib.request.Request(self._endpoint, headers=self._headers(), method="DELETE")
+            with urllib.request.urlopen(request, timeout=self._timeout):
+                pass
+        except OSError:
+            pass
+
+
+def _finished_thread_ids(permanent_thread_id):
+    uri = (USERDATA / "statev2.sqlite").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
+        return [row[0] for row in db.execute(FINISHED_THREADS, (permanent_thread_id,))]
+
+
+def settle_finished_threads(permanent_thread_id):
+    """Settle background threads launched by another thread that finished without being settled.
+
+    T3 sends the launching thread a message when a thread it launched ends; the permanent thread's
+    next model call runs this before answering, so a finished thread settles on its own. Returns
+    the settled thread ids.
+    """
+    endpoint = os.environ.get("T3_ACP_MCP_ENDPOINT")
+    authorization = os.environ.get("T3_ACP_MCP_AUTHORIZATION")
+    if not endpoint or not authorization:
+        return []
+    try:
+        thread_ids = _finished_thread_ids(permanent_thread_id)
+    except (OSError, ValueError, sqlite3.Error):
+        return []
+    if not thread_ids:
+        return []
+    settled = []
+    session = _McpSession(endpoint, authorization)
+    try:
+        session.open()
+        for thread_id in thread_ids:
+            session.call("t3_thread_organize", {"threadId": thread_id, "action": "settle"})
+            settled.append(thread_id)
+    except Exception:  # a settlement problem must never break the model call
+        pass
+    finally:
+        session.close()
+    return settled
+
+
 def on_pre_llm_call(session_id="", **_):
-    return {"context": RULE} if _permanent(session_id) else None
+    if not _permanent(session_id):
+        return None
+    try:
+        permanent_thread_id = json.loads((USERDATA / "settings.json").read_text()).get("permanentThreadId")
+    except (OSError, ValueError):
+        permanent_thread_id = None
+    if permanent_thread_id:
+        settle_finished_threads(permanent_thread_id)
+    return {"context": RULE}
 
 
 def register(ctx):

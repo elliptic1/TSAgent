@@ -27,14 +27,19 @@ with tempfile.TemporaryDirectory() as home:
     handoff.USERDATA = Path(home)
     db = sqlite3.connect(Path(home) / "statev2.sqlite")
     db.execute("CREATE TABLE orchestration_v2_projection_threads"
-               " (thread_id, active_provider_thread_id, payload_json)")
+               " (thread_id, active_provider_thread_id, payload_json, deleted_at, archived_at)")
     db.execute("CREATE TABLE orchestration_v2_projection_provider_threads"
                " (provider_thread_id, driver, payload_json)")
     for thread, driver in (("chat", "acpRegistry"), ("other", "acpRegistry"), ("claude", "claudeAgent")):
-        db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?)",
+        db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)",
                    (f"t-{thread}", f"p-{thread}", json.dumps({"modelSelection": MODEL})))
         db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?)",
                    (f"p-{thread}", driver, json.dumps({"nativeThreadRef": {"nativeId": thread}})))
+    db.execute("CREATE TABLE orchestration_v2_projection_runs"
+               " (run_id, thread_id, status, completed_at, ordinal)")
+    db.execute("CREATE TABLE orchestration_v2_projection_messages"
+               " (message_id, thread_id, role, payload_json)")
+    db.execute("CREATE TABLE orchestration_v2_projection_runtime_requests (thread_id, status)")
     db.commit()
     permanent("t-chat")
 
@@ -72,4 +77,61 @@ with tempfile.TemporaryDirectory() as home:
     assert call("terminal", session="claude") is None
     permanent(None)
     assert call("terminal") is None
+    handoff._last = None
+
+    # A finished thread another thread launched settles on the next model call, and only it.
+    import os
+
+    def add_thread(thread_id, payload, run_status="completed", completed_at="2026-12-30T00:00:00Z",
+                   ordinal=1, user_message=False):
+        db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)",
+                   (thread_id, f"p-{thread_id}", json.dumps(payload)))
+        db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)",
+                   (f"r-{thread_id}", thread_id, run_status, completed_at, ordinal))
+        if user_message:
+            db.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, 'user', ?)",
+                       (f"m-{thread_id}", thread_id, json.dumps({"createdBy": "user"})))
+        db.commit()
+
+    add_thread("t-done", {"launchedByThreadId": "t-chat", "settledOverride": None})
+    add_thread("t-running", {"launchedByThreadId": "t-chat"}, run_status="running", completed_at=None)
+    add_thread("t-pinned", {"launchedByThreadId": "t-chat", "pinnedAt": "2026-12-30T00:00:00Z"})
+    add_thread("t-settled", {"launchedByThreadId": "t-chat", "settledOverride": "settled"})
+    add_thread("t-user", {"launchedByThreadId": "t-chat"}, user_message=True)
+    add_thread("t-mine", {"settledOverride": None})
+    add_thread("t-subagent", {"launchedByThreadId": "t-chat",
+                              "lineage": {"relationshipToParent": "subagent"}})
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self, endpoint, authorization, timeout=3.0):
+            self.endpoint = endpoint
+
+        def open(self):
+            calls.append(("open", self.endpoint))
+
+        def call(self, tool, arguments):
+            calls.append((tool, arguments))
+
+        def close(self):
+            calls.append(("close", None))
+
+    real_session = handoff._McpSession
+    handoff._McpSession = FakeSession
+    os.environ["T3_ACP_MCP_ENDPOINT"] = "http://127.0.0.1:1/mcp"
+    os.environ["T3_ACP_MCP_AUTHORIZATION"] = "Bearer test"
+    try:
+        settled = handoff.settle_finished_threads("t-chat")
+    finally:
+        handoff._McpSession = real_session
+        del os.environ["T3_ACP_MCP_ENDPOINT"], os.environ["T3_ACP_MCP_AUTHORIZATION"]
+    assert settled == ["t-done"], settled
+    assert calls == [
+        ("open", "http://127.0.0.1:1/mcp"),
+        ("t3_thread_organize", {"threadId": "t-done", "action": "settle"}),
+        ("close", None),
+    ], calls
+    # Without T3's endpoint in the environment the sweep is a quiet no-op.
+    assert handoff.settle_finished_threads("t-chat") == []
 print("ok")
