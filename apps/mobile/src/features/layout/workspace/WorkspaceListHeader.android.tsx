@@ -6,7 +6,7 @@ import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
-import { useAssistantAction } from "../../assistant/useAssistantAction";
+import { useListHeaderAssistant } from "../../assistant/useAssistantAction";
 import { useAppUpdateAction } from "../../app-update/useAppUpdateAction";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
@@ -26,7 +26,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const listFocused = homeFocused && (workspace === null || threadsSelected === true);
   const connectionState = useWorkspaceConnectionState();
   const appUpdate = useAppUpdateAction();
-  const assistant = useAssistantAction();
+  const assistant = useListHeaderAssistant();
   const { search, sidebar } = props;
   const onSearchQueryChange = search.onChangeText;
   const searchInputRef = useRef<TextInputInstance>(null);

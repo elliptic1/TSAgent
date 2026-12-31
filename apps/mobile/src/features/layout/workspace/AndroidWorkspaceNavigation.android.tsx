@@ -30,6 +30,7 @@ import {
   androidWorkspaceTabNavigationState,
   type AndroidWorkspaceNavigationTab,
 } from "./android-workspace-tabs";
+import { useNavigationBarAssistant } from "../../assistant/useAssistantAction";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { useSoftKeyboardShowing } from "../../keyboard/useSoftKeyboardShowing";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
@@ -69,7 +70,10 @@ interface NativeNavigationProps extends ViewProps {
   readonly onTabSelected: (
     event: NativeSyntheticEvent<{ readonly tab: AndroidWorkspaceNavigationTab }>,
   ) => void;
+  readonly assistantLabel: string;
+  readonly assistantDotColor: number;
   readonly onNewThread: () => void;
+  readonly onAssistant: () => void;
   readonly onOverlayChange: (event: NativeSyntheticEvent<{ readonly overlay: boolean }>) => void;
 }
 
@@ -124,6 +128,7 @@ export function AndroidWorkspaceNavigation(props: {
   const { scale, fabSize } = useAndroidControlSizing();
   const window = useWindowDimensions();
   const usageLines = useUsageTabLines();
+  const assistant = useNavigationBarAssistant();
   const rail = Boolean(props.rail);
   const floating = !rail && Boolean(props.floating);
   const tabs = [...visibleNavigationTabs(order, hidden, rail ? 5 : 4), "settings" as const];
@@ -138,7 +143,13 @@ export function AndroidWorkspaceNavigation(props: {
   );
   // FloatingWorkspaceTabs starts the bar at the left inset, so a cutout narrows the room.
   const barWidth = floatingTabsBarWidth(props.paneWidth ?? window.width, insets.left);
-  const metrics = floatingTabsMetrics(tabs.length, scale, fabSize, barWidth, props.fillWidth);
+  const metrics = floatingTabsMetrics(
+    tabs.length + (assistant ? 1 : 0),
+    scale,
+    fabSize,
+    barWidth,
+    props.fillWidth,
+  );
   if (!rail && keyboardVisible) return null;
 
   return (
@@ -174,6 +185,22 @@ export function AndroidWorkspaceNavigation(props: {
         unselectedColor={nativeColor(unselectedColor)}
         actionColor={nativeColor(colors["--color-primary"])}
         actionContentColor={nativeColor(colors["--color-primary-foreground"])}
+        assistantLabel={assistant?.accessibilityLabel ?? ""}
+        assistantDotColor={
+          assistant?.indicator
+            ? nativeColor(
+                colors[
+                  assistant.indicator === "attention"
+                    ? "--color-danger"
+                    : "--color-warning-foreground"
+                ],
+              )
+            : 0
+        }
+        onAssistant={() => {
+          Keyboard.dismiss();
+          assistant?.onPress?.();
+        }}
         onTabSelected={(event) => {
           Keyboard.dismiss();
           const tab = event.nativeEvent.tab;

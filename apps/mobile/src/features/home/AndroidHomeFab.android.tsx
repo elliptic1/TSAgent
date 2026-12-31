@@ -25,6 +25,7 @@ import {
   floatingTabsComposePosition,
   floatingTabsMetrics,
 } from "../layout/workspace/floating-workspace-tabs";
+import { useAssistantInNavigationBar } from "../assistant/useAssistantAction";
 import { useEnabledNavigationTabs } from "../layout/workspace/navigation-tabs";
 import { useSoftKeyboardShowing } from "../keyboard/useSoftKeyboardShowing";
 import {
@@ -42,11 +43,13 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const [expanded, setExpanded] = useState(true);
   const { scale, fabSize } = useAndroidControlSizing();
   const enabledTabs = useEnabledNavigationTabs();
+  // Settings and the Assistant's button share the bar with the tabs.
+  const barItems = enabledTabs.length + (useAssistantInNavigationBar() ? 2 : 1);
   const floatingWidth = props.paneWidth ?? layoutWidth;
   const barWidth =
     floatingWidth === null ? undefined : floatingTabsBarWidth(floatingWidth, insets.left);
   const size = floatingTabsEnabled
-    ? floatingTabsMetrics(enabledTabs.length + 1, scale, fabSize, barWidth).height
+    ? floatingTabsMetrics(barItems, scale, fabSize, barWidth).height
     : fabSize;
   const workspace = useWorkspaceTabControls();
   const keyboardVisible = useSoftKeyboardShowing();

@@ -9,8 +9,8 @@ import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context
 
 /**
  * The Assistant's chat is the phone's first screen, so its bar switches to the thread list instead
- * of going back. The switch comes right before usage and the overflow menu, which puts it where the
- * list's bar has the button back, and other menus join the overflow to keep it there.
+ * of going back. The switch comes right before usage and the overflow menu, and other menus join the
+ * overflow to keep it there.
  */
 export function AssistantAppBar(props: AppBarProps) {
   const gt = useGT();

@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 
 import { steadyNavigationThreadShellsAtom } from "./threads";
 
-/** The Assistant's chat. Only Android's header has the button that opens it. */
+/** The Assistant's chat. Only Android has the button that opens it. */
 export const assistantThreadAtom = Atom.make((get) =>
   Platform.OS === "android" ? selectAssistantThread(get(steadyNavigationThreadShellsAtom)) : null,
 ).pipe(Atom.withLabel("mobile-assistant-thread"));

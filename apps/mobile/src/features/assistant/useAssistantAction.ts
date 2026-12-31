@@ -9,6 +9,7 @@ import type { AppBarAction } from "../../components/ui/AppBar.types";
 import { assistantThreadAtom } from "../../state/assistant-thread";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
 function useOpenAssistant() {
@@ -29,8 +30,27 @@ function useOpenAssistant() {
   };
 }
 
+/** Split view has a side rail with no center, so there the list's header keeps the button. */
+export function useAssistantInNavigationBar(): boolean {
+  const { layout } = useAdaptiveWorkspaceLayout();
+  const available = useAtomValue(assistantThreadAtom, (thread) => thread !== null);
+  return available && !layout.usesSplitView;
+}
+
+/** The button at the center of the bottom navigation bar. */
+export function useNavigationBarAssistant(): AppBarAction | null {
+  const action = useAssistantAction();
+  return useAssistantInNavigationBar() ? action : null;
+}
+
+/** The button in the list's header, wherever the navigation bar has none. */
+export function useListHeaderAssistant(): AppBarAction | null {
+  const action = useAssistantAction();
+  return useAssistantInNavigationBar() ? null : action;
+}
+
 /** The way into the Assistant's chat, which the thread lists leave out. */
-export function useAssistantAction(): AppBarAction | null {
+function useAssistantAction(): AppBarAction | null {
   const gt = useGT();
   const thread = useAtomValue(assistantThreadAtom);
   const open = useOpenAssistant();

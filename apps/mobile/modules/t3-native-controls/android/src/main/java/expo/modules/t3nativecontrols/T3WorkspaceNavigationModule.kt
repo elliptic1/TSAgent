@@ -6,14 +6,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,8 +61,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -126,7 +132,13 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("actionContentColor") { view: T3WorkspaceNavigationView, value: Int ->
         view.actionContentColor = value
       }
-      Events("onTabSelected", "onNewThread", "onOverlayChange")
+      Prop("assistantLabel") { view: T3WorkspaceNavigationView, value: String ->
+        view.assistantLabel = value
+      }
+      Prop("assistantDotColor") { view: T3WorkspaceNavigationView, value: Int ->
+        view.assistantDotColor = value
+      }
+      Events("onTabSelected", "onNewThread", "onAssistant", "onOverlayChange")
     }
   }
 }
@@ -141,6 +153,7 @@ class T3WorkspaceNavigationView(
 
   private val onTabSelected by EventDispatcher()
   private val onNewThread by EventDispatcher()
+  private val onAssistant by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
   var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
   var tabTitles by mutableStateOf(emptyMap<String, String>())
@@ -162,6 +175,12 @@ class T3WorkspaceNavigationView(
   var unselectedColor by mutableStateOf(0)
   var actionColor by mutableStateOf(0)
   var actionContentColor by mutableStateOf(0)
+
+  /** Empty leaves the Assistant's button out. */
+  var assistantLabel by mutableStateOf("")
+
+  /** 0 draws no dot. */
+  var assistantDotColor by mutableStateOf(0)
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     // Fabric measures the replacement bar before attaching it on a fold.
@@ -205,40 +224,99 @@ class T3WorkspaceNavigationView(
                 tonalElevation = androidx.compose.ui.unit.Dp(0f),
                 windowInsets = WindowInsets(0),
               ) {
-                tabs.forEach { tab ->
-                  NavigationBarItem(
-                    selected = selectedTab == tab,
-                    onClick = { onTabSelected(mapOf("tab" to tab)) },
-                    icon = {
-                      if (tab == "usage" && usageLines.isNotEmpty()) usageSummary()
-                      else Icon(tabIconPainter(tab), contentDescription = null)
-                    },
-                    label = {
-                      Text(
-                        tabTitle(tab),
-                        autoSize = TextAutoSize.StepBased(
-                          minFontSize = 9.sp,
-                          maxFontSize = (12 * textScale).sp,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                      selectedIconColor = Color(selectedColor),
-                      selectedTextColor = Color(selectedColor),
-                      indicatorColor = Color(indicatorColor),
-                      unselectedIconColor = Color(unselectedColor),
-                      unselectedTextColor = Color(unselectedColor),
-                    ),
-                  )
-                }
+                aroundAssistant(gap = 8.dp) { navigationBarItem(it) }
               }
             }
           }
         }
       },
       LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    )
+  }
+
+  /**
+   * The tabs, with the Assistant's button between two equal halves so it sits at the exact center
+   * however many tabs are on.
+   */
+  @Composable
+  private fun RowScope.aroundAssistant(gap: Dp, item: @Composable RowScope.(String) -> Unit) {
+    if (assistantLabel.isEmpty()) {
+      tabs.forEach { item(it) }
+      return
+    }
+    val half = (tabs.size + 1) / 2
+    val arrangement = Arrangement.spacedBy(gap)
+    Row(Modifier.weight(1f), arrangement, Alignment.CenterVertically) {
+      tabs.take(half).forEach { item(it) }
+    }
+    assistantButton()
+    Row(Modifier.weight(1f), arrangement, Alignment.CenterVertically) {
+      tabs.drop(half).forEach { item(it) }
+    }
+  }
+
+  /** Opens the Assistant's chat. Larger than the tabs, and filled, since it is not one of them. */
+  @Composable
+  private fun assistantButton() {
+    Box(Modifier.heightIn(max = ASSISTANT_SIZE).aspectRatio(1f, matchHeightConstraintsFirst = true)) {
+      Surface(
+        onClick = { onAssistant(emptyMap<String, Any>()) },
+        shape = CircleShape,
+        color = Color(actionColor),
+        contentColor = Color(actionContentColor),
+        modifier = Modifier.fillMaxSize().semantics {
+          contentDescription = assistantLabel
+          role = Role.Button
+        },
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            painterResource(R.drawable.t3_robot),
+            contentDescription = null,
+            modifier = Modifier.size(ASSISTANT_ICON_SIZE),
+          )
+        }
+      }
+      if (assistantDotColor != 0) {
+        Box(
+          Modifier
+            .align(Alignment.TopEnd)
+            .size(14.dp)
+            .background(Color(containerColor), CircleShape)
+            .padding(2.dp)
+            .background(Color(assistantDotColor), CircleShape),
+        )
+      }
+    }
+  }
+
+  @Composable
+  private fun RowScope.navigationBarItem(tab: String) {
+    NavigationBarItem(
+      selected = selectedTab == tab,
+      onClick = { onTabSelected(mapOf("tab" to tab)) },
+      icon = {
+        if (tab == "usage" && usageLines.isNotEmpty()) usageSummary()
+        else Icon(tabIconPainter(tab), contentDescription = null)
+      },
+      label = {
+        Text(
+          tabTitle(tab),
+          autoSize = TextAutoSize.StepBased(
+            minFontSize = 9.sp,
+            maxFontSize = (12 * textScale).sp,
+          ),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      },
+      colors = NavigationBarItemDefaults.colors(
+        selectedIconColor = Color(selectedColor),
+        selectedTextColor = Color(selectedColor),
+        indicatorColor = Color(indicatorColor),
+        unselectedIconColor = Color(unselectedColor),
+        unselectedTextColor = Color(unselectedColor),
+      ),
     )
   }
 
@@ -296,7 +374,7 @@ class T3WorkspaceNavigationView(
         modifier = Modifier.fillMaxSize().selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        tabs.forEach { tab ->
+        aroundAssistant(gap = 0.dp) { tab ->
           val selected = selectedTab == tab
           val tint = Color(if (selected) selectedColor else unselectedColor)
           Box(
@@ -514,6 +592,8 @@ class T3WorkspaceNavigationView(
     val ITEM_HEIGHT = 48.dp
     val FAB_SIZE = 48.dp
     val ICON_SIZE = 24.dp
+    val ASSISTANT_SIZE = 56.dp
+    val ASSISTANT_ICON_SIZE = 32.dp
     val RAIL_SHADOW = 6.dp
     const val DISABLED_ALPHA = 0.4f
 
