@@ -58,6 +58,7 @@ export type RelayAgentAwarenessPhase = typeof RelayAgentAwarenessPhase.Type;
 
 export const RelayAgentAwarenessPreferences = Schema.Struct({
   liveActivitiesEnabled: Schema.Boolean,
+  liveActivityEnvironmentId: Schema.optionalKey(EnvironmentId),
   notificationsEnabled: Schema.Boolean,
   usageResetRemindersSupported: Schema.optional(Schema.Boolean),
   notifyOnApproval: Schema.Boolean,
@@ -1183,7 +1184,13 @@ export const RelayRegisterLiveActivityEndpoint = HttpApiEndpoint.post(
   },
 ).annotate(OpenApi.Summary, "Register a Live Activity push token");
 
+export const RelayAgentActivitySnapshotQuery = Schema.Struct({
+  liveActivityEnvironmentId: Schema.optionalKey(EnvironmentId),
+});
+export type RelayAgentActivitySnapshotQuery = typeof RelayAgentActivitySnapshotQuery.Type;
+
 export const RelayAgentActivitySnapshotResponse = Schema.Struct({
+  liveActivityAggregate: Schema.optionalKey(Schema.NullOr(RelayAgentActivityAggregateState)),
   aggregate: Schema.NullOr(RelayAgentActivityAggregateState),
 });
 export type RelayAgentActivitySnapshotResponse = typeof RelayAgentActivitySnapshotResponse.Type;
@@ -1193,6 +1200,7 @@ export const RelayAgentActivitySnapshotEndpoint = HttpApiEndpoint.get(
   "/v1/mobile/agent-activity",
   {
     headers: RelayDpopRequestHeaders,
+    query: RelayAgentActivitySnapshotQuery,
     success: RelayAgentActivitySnapshotResponse,
     error: RelayAuthAndInternalErrors,
   },

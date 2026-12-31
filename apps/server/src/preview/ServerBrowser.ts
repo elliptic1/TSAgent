@@ -523,6 +523,10 @@ interface ServerTab {
   /** What Reload loads after a crash; the reported URL is shortened and drops data payloads. */
   crashedUrl: string | undefined;
   closing: boolean;
+  /** What dropping the tab told its viewers, for one that was still attaching. */
+  ended: "gone" | "reconnect" | null;
+  /** Released when the tab ends, for attach steps still waiting on its page. */
+  readonly endWaiters: Set<() => void>;
   recording: Recording | null;
   initialNavigation: Promise<void> | null;
   pendingInitialRequestUrl: string | null;
@@ -662,7 +666,9 @@ const make = Effect.gen(function* () {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const runSyncExit = Effect.runSyncExitWith(yield* Effect.context<never>());
-  const launchServices = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>();
+  const launchServices = yield* Effect.context<
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+  >();
   // sudo resets the environment, so the command has to name this server's home.
   const setupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
     "--base-dir",
@@ -722,7 +728,7 @@ const make = Effect.gen(function* () {
           setupCommand,
           output: /sandboxing failed/i.test(String(cause))
             ? PreviewBrowserHost.NO_SANDBOX_SIGNATURE
-            : "",
+            : String(cause),
         }),
       ),
     onContextClose: (context) => {
@@ -898,6 +904,14 @@ const make = Effect.gen(function* () {
       tab.dialog ? Promise.race([work, undefined]) : work,
       Function.constVoid,
     );
+
+  /** A page that is gone may never answer, so waiting on it ends with its tab. */
+  const untilEnded = <A>(tab: ServerTab, work: Promise<A>) => {
+    const { promise: ended, resolve } = Promise.withResolvers<void>();
+    if (tab.ended) resolve();
+    else tab.endWaiters.add(resolve);
+    return Promise.race([work, ended]).finally(() => tab.endWaiters.delete(resolve));
+  };
 
   // A tab's page starts on about:blank; going back there shows a blank page under the old URL.
   const canGoBack = (history: { currentIndex: number; entries: Array<{ url: string }> } | null) =>
@@ -1174,6 +1188,8 @@ const make = Effect.gen(function* () {
       if (name === binding) unloaded.resolve();
     };
     cdp.on("Runtime.bindingCalled", onBinding);
+    // A page that closes first takes its `pagehide` report with it.
+    page.once("close", () => unloaded.resolve());
     void (async () => {
       await cdp.send("Runtime.addBinding", { name: binding });
       const { exceptionDetails } = await cdp.send("Runtime.evaluate", {
@@ -1227,9 +1243,10 @@ const make = Effect.gen(function* () {
     tab.onViewerActive?.();
     clearAbortedNavigation(tab);
     // A desktop page outlives the connection unless its session closed with it.
-    const end =
-      (tab.desktop || reopening) && !closeSession && sessionOpen(tab) ? "reconnect" : "gone";
+    const end = (tab.ended =
+      (tab.desktop || reopening) && !closeSession && sessionOpen(tab) ? "reconnect" : "gone");
     for (const viewer of tab.viewers) viewer.push({ _tag: end });
+    for (const release of tab.endWaiters) release();
     void tab.control.close().catch(Function.constVoid);
     if (tab.desktop) void tab.desktop.close().catch(Function.constVoid);
     else {
@@ -1372,7 +1389,7 @@ const make = Effect.gen(function* () {
     const control = new SessionControl(
       snapshot.automationOwner ?? null,
       () => ServerBrowserPage.invalidateRefs(page),
-      (run, agent) => whilePainting(tab, run, agent),
+      (run, agent, leavesPage) => whilePainting(tab, run, agent, leavesPage),
     );
     let pendingFileChooserOffer = Promise.resolve();
     const tab: ServerTab = {
@@ -1435,6 +1452,8 @@ const make = Effect.gen(function* () {
       crashedUrl,
       closing: false,
       handoff: null,
+      ended: null,
+      endWaiters: new Set(),
       recording: null,
       pendingRecordingStarts: 0,
       initialNavigation: null,
@@ -1682,8 +1701,11 @@ const make = Effect.gen(function* () {
     tabs.set(key, tab);
     reportLiveTabs();
     // Desktop pages and popups navigate on their own and can finish loading before these listeners attach.
-    if (desktop || adopted)
+    if (desktop || adopted) {
+      // A page that never finishes loading fires no load event, so report what already committed.
+      void reportLoaded(tab);
       void page.waitForLoadState("load").then(() => reportLoaded(tab), Function.constVoid);
+    }
     // Existing desktop and popup PDFs can start loading before interception attaches.
     if (
       snapshot.navStatus._tag === "Loading" &&
@@ -2271,13 +2293,14 @@ const make = Effect.gen(function* () {
     tab: ServerTab,
     run: () => Promise<A>,
     agent: boolean,
+    leavesPage: boolean,
   ): Promise<A> => {
     tab.working += 1;
     if (agent) tab.usedAt = Date.now();
     syncPainting(tab);
     try {
       // `run` then checks that the request has time left and the tab still the same owner.
-      if (agent && !tab.dialog) await tab.caughtUp;
+      if (agent && !leavesPage && !tab.dialog) await tab.caughtUp;
       return await run();
     } finally {
       tab.working -= 1;
@@ -3048,9 +3071,9 @@ const make = Effect.gen(function* () {
   };
 
   let pointerSequence = 0;
-  const pointerFor =
-    (tab: ServerTab): ServerBrowserPage.PointerReporter =>
-    async ({ x, y }, phase) => {
+  const pointerFor = (tab: ServerTab): ServerBrowserPage.PointerReporter | undefined => {
+    if (!hasActiveViewer(tab) && !tab.recording && !tab.desktop) return undefined;
+    return async ({ x, y }, phase) => {
       const encoder = tab.recording?.encoder;
       const hasViewer = hasActiveViewer(tab);
       if (!hasViewer && !encoder && !tab.desktop) return;
@@ -3090,6 +3113,7 @@ const make = Effect.gen(function* () {
       void show("click");
       if (watched) await sleepUntil(Date.now() + AGENT_CURSOR_CLICK_LEAD_MS);
     };
+  };
 
   const recordAction = <A>(tab: ServerTab, action: string, run: () => Promise<A>): Promise<A> => {
     const event: {
@@ -3312,7 +3336,7 @@ const make = Effect.gen(function* () {
             }
             const reveal = open.open ?? open.show;
             if (reveal !== false) {
-              await runPromise(
+              const { offscreen } = await runPromise(
                 manager.requestReveal({
                   threadId: tab.threadId,
                   tabId: tab.tabId,
@@ -3330,13 +3354,16 @@ const make = Effect.gen(function* () {
                   );
                 } else {
                   await runPromise(
-                    Effect.raceFirst(
+                    Effect.raceAllFirst([
                       viewer,
+                      offscreen.pipe(
+                        Effect.andThen(() => (tab.viewers.size === 0 ? Effect.void : Effect.never)),
+                      ),
                       desktopChannel.awaitShown(
                         tab,
                         Math.min(REVEAL_DESKTOP_SHOWN_WAIT_MS, remainingMs),
                       ),
-                    ),
+                    ]),
                   );
                 }
                 tab.onViewerActive = null;
@@ -3345,6 +3372,7 @@ const make = Effect.gen(function* () {
             return statusWithTitle(tab, request.agentSessionId, reveal === true);
           },
           deadlineMs,
+          Boolean(existing && url),
         );
       }
       case "recordingStop": {
@@ -3470,6 +3498,7 @@ const make = Effect.gen(function* () {
         }
       },
       deadlineMs,
+      request.operation === "navigate",
     );
     if (request.operation !== "recordingStart") return acting;
     tab.pendingRecordingStarts += 1;
@@ -4090,8 +4119,15 @@ const make = Effect.gen(function* () {
     });
     const session = yield* Effect.acquireRelease(
       Effect.tryPromise({
-        try: () => tab.page.context().newCDPSession(tab.page),
-        catch: (cause) => new ServerBrowserLaunchError({ cause }),
+        try: async () => {
+          const session = await untilEnded(tab, tab.page.context().newCDPSession(tab.page));
+          if (!session) throw new Error("The preview tab closed.");
+          return session;
+        },
+        catch: (cause) =>
+          tab.ended === "gone"
+            ? new ServerBrowserTabNotFoundError({ threadId: input.threadId, tabId: input.tabId })
+            : new ServerBrowserLaunchError({ cause }),
       }),
       (session) =>
         Effect.promise(() =>
@@ -4321,6 +4357,7 @@ const make = Effect.gen(function* () {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         tab.viewers.add(viewer);
+        if (tab.ended) viewer.push({ _tag: tab.ended });
         syncPainting(tab);
         if (!viewer.paused) tab.onViewerActive?.();
         reportLiveTabs();
@@ -4347,7 +4384,10 @@ const make = Effect.gen(function* () {
         }),
     );
     if (input.canOperate && tab.control.agentId === null && tab.control.controller === null) {
-      yield* Effect.promise(() => settleOnDialog(tab, tab.control.take(viewer.id)));
+      // A tab that closes first refuses control; the viewer still attaches to hear that it ended.
+      yield* Effect.promise(() =>
+        untilEnded(tab, settleOnDialog(tab, tab.control.take(viewer.id).catch(Function.constVoid))),
+      );
     }
     broadcastControl(tab);
     pushFileChooser(tab);
@@ -4414,7 +4454,7 @@ const make = Effect.gen(function* () {
     void broadcastViewport(tab).catch(Function.constVoid);
     if (!streamPaused) {
       const generationBeforeStart = liveFrameGeneration;
-      yield* Effect.promise(() => startScreencast(1));
+      yield* Effect.promise(() => untilEnded(tab, startScreencast(1)));
       // An idle page does not repaint for a new screencast, so the viewer
       // starts from a still unless a live frame beat it.
       if (!viewerClosed && !streamPaused && liveFrameGeneration === generationBeforeStart) {

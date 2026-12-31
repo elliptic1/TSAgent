@@ -1,5 +1,5 @@
 diff --git a/react-native.js b/react-native.js
-index 785118ab1ac204e831ea6167331a6e8dbc34ed98..7e0814e7d9ffe9c2a56fe06d11e66c25bfcc2ea1 100644
+index 785118ab1ac204e831ea6167331a6e8dbc34ed98..bb07f19d85093f5c50798c2cefd9f9310beff157 100644
 --- a/react-native.js
 +++ b/react-native.js
 @@ -1344,7 +1344,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
@@ -107,7 +107,21 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..7e0814e7d9ffe9c2a56fe06d11e66c25
      }
      if (IS_DEV && measuredLength === 0) {
        warnDevOnce(
-@@ -8288,7 +8316,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -7804,6 +7832,13 @@ var ScrollAdjustHandler = class {
+     if (PlatformAdjustBreaksScroll && (scrollingTo == null ? void 0 : scrollingTo.animated) && !scrollingTo.isInitialScroll) {
+       this.pendingAdjust += add;
+       set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
++    } else if (PlatformAdjustBreaksScroll && scrollingTo && scrollingTo.index !== void 0 && !scrollingTo.isInitialScroll && !scrollingTo.isScrollToEnd) {
++      // T3 patch: Android can apply an adjustment after a scroll that already includes it, counting the
++      // same growth twice. An instant jump only issues absolute scrolls, which land right in any order.
++      this.ctx.state.scheduledWork.frame(
++        () => scrollToFallbackOffset(this.ctx, getCurrentTargetOffset(this.ctx, scrollingTo)),
++        "checkFinishedScrollRetryFrame"
++      );
+     } else {
+       this.appliedAdjust += add;
+       if (Platform.OS === "web") this.webAdjustSignal = this.appliedAdjust;
+@@ -8288,7 +8323,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -120,7 +134,7 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..7e0814e7d9ffe9c2a56fe06d11e66c25
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
 diff --git a/react-native.mjs b/react-native.mjs
-index 8aae009e1fcd890150e5f216c488ef8ee1747940..deb1676955e3e17a3308b0db860ae74fb570bb0a 100644
+index 8aae009e1fcd890150e5f216c488ef8ee1747940..17f147df2c87db48aeb37e022e6e02965a0444f5 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
 @@ -1323,7 +1323,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
@@ -228,7 +242,21 @@ index 8aae009e1fcd890150e5f216c488ef8ee1747940..deb1676955e3e17a3308b0db860ae74f
      }
      if (IS_DEV && measuredLength === 0) {
        warnDevOnce(
-@@ -8267,7 +8295,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -7783,6 +7811,13 @@ var ScrollAdjustHandler = class {
+     if (PlatformAdjustBreaksScroll && (scrollingTo == null ? void 0 : scrollingTo.animated) && !scrollingTo.isInitialScroll) {
+       this.pendingAdjust += add;
+       set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
++    } else if (PlatformAdjustBreaksScroll && scrollingTo && scrollingTo.index !== void 0 && !scrollingTo.isInitialScroll && !scrollingTo.isScrollToEnd) {
++      // T3 patch: Android can apply an adjustment after a scroll that already includes it, counting the
++      // same growth twice. An instant jump only issues absolute scrolls, which land right in any order.
++      this.ctx.state.scheduledWork.frame(
++        () => scrollToFallbackOffset(this.ctx, getCurrentTargetOffset(this.ctx, scrollingTo)),
++        "checkFinishedScrollRetryFrame"
++      );
+     } else {
+       this.appliedAdjust += add;
+       if (Platform.OS === "web") this.webAdjustSignal = this.appliedAdjust;
+@@ -8267,7 +8302,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,

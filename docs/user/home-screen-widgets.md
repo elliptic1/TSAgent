@@ -30,3 +30,9 @@ A widget shows what the agent last wrote. To refresh it on a schedule, ask for t
 ## Remove a widget
 
 Remove it from your Home Screen as usual. To delete it everywhere, open **Settings → Home Screen widgets** in the mobile app, or ask an agent to delete it.
+
+## Android notifications from a fork
+
+On Android, **Running thread usage** is a separate, quiet ongoing notification while threads are active. Expand it to see each running provider's allowance remaining, recent consumption in percentage points per hour, and an estimated exhaustion time. Estimates use up to 15 minutes of observed usage, need at least a minute of samples, and pause when readings are stale or the connection drops. Quota resets restart measurement. This monitor uses your existing paired connections, including direct and Tailscale connections, and keeps them alive until work finishes; it does not require T3 Connect. Allow notifications when prompted, or control its channel in Android Settings.
+
+On Android, connected threads also show a **Thread input requests** notification when they need an answer or approval, including while the app is open. Expand it to reply to a single question, select a choice, approve once, or decline. Questions with multiple parts or multiple selections, and requests for a secret, a sign-in or a linked environment, open in the thread instead. Tapping the notification opens the correct thread. Responses use your existing paired connection and are checked against the current request; if sending fails, the notification stays available for retry. Control this channel separately in Android Settings.
