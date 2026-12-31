@@ -191,7 +191,7 @@ export function AndroidWorkspaceNavigation(props: {
             ? nativeColor(
                 colors[
                   assistant.indicator === "attention"
-                    ? "--color-danger"
+                    ? "--color-danger-foreground"
                     : "--color-warning-foreground"
                 ],
               )

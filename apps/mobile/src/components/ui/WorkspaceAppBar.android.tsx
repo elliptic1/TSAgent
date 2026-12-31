@@ -255,7 +255,9 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
                   pointerEvents="none"
                   className={cn(
                     "absolute right-1 top-1 size-3 rounded-full border-2 border-header",
-                    action.indicator === "attention" ? "bg-danger" : "bg-warning-foreground",
+                    action.indicator === "attention"
+                      ? "bg-danger-foreground"
+                      : "bg-warning-foreground",
                   )}
                 />
               ) : null}
