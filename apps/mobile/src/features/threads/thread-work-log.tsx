@@ -38,6 +38,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Alert,
   Animated as NativeAnimated,
   type ColorValue,
   Pressable,
@@ -114,7 +115,17 @@ import {
   workEntryViewedImageDimensions,
   workEntryViewedImagePath,
 } from "@t3tools/client-runtime/work-log/presentation";
-import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  notificationChildThreadId,
+  retryableFailureItemId,
+} from "@t3tools/client-runtime/state/thread-execution";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { useEnvironmentScope } from "../../state/session";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
 import { ThreadMarkdownImage } from "./ThreadMarkdownImage";
@@ -1054,6 +1065,52 @@ function WorkspacePreparationRetryButton(props: {
   );
 }
 
+/** Sends the message of the thread's failed latest turn again. Renders only on that turn's error. */
+function RetryFailedRunButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly itemId: TurnItemId;
+  readonly runId: RunId;
+}) {
+  const retryable = useAtomValue(
+    environmentThreadDetails.quietThreadAtom(scopeThreadRef(props.environmentId, props.threadId)),
+    (thread) => retryableFailureItemId(thread?.projection ?? null) === props.itemId,
+  );
+  const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const gt = useGT();
+  const messages = useMessages();
+  const retry = useAtomCommand(threadEnvironment.retryFailedRun, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  if (!retryable || !canOperate) return null;
+  const onRetry = async () => {
+    setBusy(true);
+    void Haptics.selectionAsync();
+    const result = await retry({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId: props.runId, creationSource: "mobile" },
+    });
+    // On success the new turn removes this button, so it stays disabled until then.
+    if (result._tag === "Success") return;
+    setBusy(false);
+    if (isAtomCommandInterrupted(result)) return;
+    Alert.alert(
+      gt`Could not retry`,
+      errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
+    );
+  };
+  return (
+    <View className="ml-7 mt-2">
+      <Button
+        label={gt`Retry`}
+        tone="secondary"
+        disabled={busy}
+        onPress={() => void onRetry()}
+        icon="arrow.clockwise"
+      />
+    </View>
+  );
+}
+
 function ToolCodeText({
   code,
   language,
@@ -1325,6 +1382,13 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             <WorkspacePreparationRetryButton
               environmentId={props.environmentId}
               threadId={failureItem.threadId}
+              runId={failureItem.runId}
+            />
+          ) : failureItem.runId !== null ? (
+            <RetryFailedRunButton
+              environmentId={props.environmentId}
+              threadId={failureItem.threadId}
+              itemId={failureItem.id}
               runId={failureItem.runId}
             />
           ) : null}

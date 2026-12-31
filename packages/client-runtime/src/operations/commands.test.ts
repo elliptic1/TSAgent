@@ -71,6 +71,7 @@ import {
   promoteQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  retryFailedRun,
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
@@ -194,6 +195,53 @@ describe("V2 environment commands", () => {
         { type: "queued-run.start", commandId: "send-selected", threadId, runId: "selected" },
         { type: "queue.resume", commandId: "resume-queue", threadId },
       ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("retries a failed turn with its own message, and only while it is the latest", () =>
+    Effect.gen(function* () {
+      const attachment = { type: "image", id: "image-1", name: "a.png" };
+      const failed = {
+        id: RunId.make("failed"),
+        ordinal: 1,
+        status: "failed",
+        userMessageId: MessageId.make("question"),
+        startedAt: v2Now,
+        requestedAt: v2Now,
+      };
+      const retry = (runs: ReadonlyArray<object>, commands: OrchestrationV2Command[]) =>
+        Effect.gen(function* () {
+          const supervisor = yield* makeSupervisor({
+            commands,
+            projects: [],
+            projection: {
+              ...v2Projection,
+              runs,
+              messages: [{ id: "question", text: "Find it", attachments: [attachment] }],
+            } as never,
+          });
+          return yield* retryFailedRun({
+            commandId: CommandId.make("retry"),
+            threadId: v2ThreadId,
+            runId: failed.id,
+          }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+        });
+
+      const commands: OrchestrationV2Command[] = [];
+      yield* retry([failed], commands);
+      expect(commands).toMatchObject([
+        {
+          type: "message.dispatch",
+          text: "Find it",
+          attachments: [attachment],
+          messageId: "retry",
+        },
+      ]);
+
+      const stale: OrchestrationV2Command[] = [];
+      const newer = { ...failed, id: RunId.make("newer"), ordinal: 2, status: "running" };
+      yield* Effect.flip(retry([failed, newer], stale));
+      expect(stale).toEqual([]);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

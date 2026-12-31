@@ -44,6 +44,7 @@ import type {
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -327,6 +328,10 @@ export interface ReorderQueuedRunInput extends ThreadCommandInput {
 }
 
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
+  readonly runId: RunId;
+}
+
+export interface RetryFailedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
 }
 
@@ -1495,6 +1500,39 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
     });
   },
 );
+
+/** Sends a failed turn's own message again as a new turn, on the thread's current model. */
+export const retryFailedRun = Effect.fn("EnvironmentCommands.retryFailedRun")(function* (
+  input: RetryFailedRunInput,
+) {
+  const { thread, runs, messages } = yield* getProjection(input.threadId, {
+    fields: ["runs", "messages"],
+  });
+  const run = latestExecutedRun(runs);
+  const message = messages.find((candidate) => candidate.id === run?.userMessageId);
+  // A second press, or another device, may have started a newer turn already.
+  if (run?.id !== input.runId || run.status !== "failed" || message === undefined) {
+    return yield* new OrchestrationDispatchCommandError({
+      message: "This turn can no longer be retried.",
+    });
+  }
+  const commandId = yield* allocateCommandId(input);
+  return yield* startThreadTurn({
+    ...input,
+    commandId,
+    message: {
+      messageId: MessageId.make(commandId),
+      role: "user",
+      text: message.text,
+      attachments: message.attachments,
+      ...(message.context ? { context: message.context } : {}),
+    },
+    runtimeMode: thread.runtimeMode,
+    interactionMode: thread.interactionMode,
+    ...(run.sourcePlanRef ? { sourceProposedPlan: run.sourcePlanRef } : {}),
+    ...(run.freshContext ? { freshContext: true } : {}),
+  });
+});
 
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,

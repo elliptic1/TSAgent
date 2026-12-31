@@ -32,6 +32,7 @@ import {
   formatSelectedEffort,
   isBackgroundWorkStopPending,
   presentRunStop,
+  retryableFailureItemId,
   threadRuntimeHasInterruptibleRun,
   deriveThreadPendingBackgroundTasks,
 } from "./threadExecution.ts";
@@ -194,6 +195,36 @@ describe("thread execution presentation", () => {
       ],
     } as unknown as typeof v2Projection;
     expect(deriveResumableRunId(projection, null)).toBe(resumes ? stopped.id : null);
+  });
+
+  it("offers Retry only on the failure that ended the latest turn", () => {
+    const failed = { ...run("failed", 1, "failed"), rootNodeId: NodeId.make("root") };
+    const base = {
+      threadId: v2Projection.thread.id,
+      runId: failed.id,
+      nodeId: failed.rootNodeId,
+      status: "failed",
+      updatedAt: now,
+    };
+    const message = { ...base, id: "message", type: "user_message", messageId: "message-failed" };
+    const error = {
+      ...base,
+      id: TurnItemId.make("error"),
+      ordinal: 1,
+      type: "error",
+      failure: { class: "provider_error", message: "Internal error", code: null },
+    };
+    const project = (input: object) =>
+      ({ ...v2Projection, runs: [failed], turnItems: [message, error], ...input }) as never;
+
+    expect(retryableFailureItemId(project({}))).toBe("error");
+    // A newer turn, or a failure with its own way forward, takes the button away.
+    expect(
+      retryableFailureItemId(project({ runs: [failed, run("retry", 2, "running")] })),
+    ).toBeNull();
+    const limited = { ...error, failure: { ...error.failure, class: "usage_limit" } };
+    expect(retryableFailureItemId(project({ turnItems: [message, limited] }))).toBeNull();
+    expect(retryableFailureItemId(project({ turnItems: [error] }))).toBeNull();
   });
 
   it("keeps a subscription limit visible while later messages stay queued", () => {

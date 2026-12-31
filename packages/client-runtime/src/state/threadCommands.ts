@@ -51,6 +51,7 @@ import {
   promoteQueuedRun,
   reorderQueuedRun,
   resumeThreadQueue,
+  retryFailedRun,
   retryWorkspacePreparation,
   linkThreadPullRequest,
   linkThreadIssue,
@@ -379,6 +380,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     promoteQueuedRun: threadCommand("promote-queued-run", promoteQueuedRun),
     cancelQueuedRun: threadCommand("cancel-queued-run", cancelQueuedRun),
     reorderQueuedRun: threadCommand("reorder-queued-run", reorderQueuedRun),
+    retryFailedRun: threadCommand("retry-failed-run", retryFailedRun),
     retryWorkspacePreparation: threadCommand(
       "retry-workspace-preparation",
       retryWorkspacePreparation,

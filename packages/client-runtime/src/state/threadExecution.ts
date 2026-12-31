@@ -7,7 +7,7 @@ import {
   usageLimitRunPresentedAsLatest,
   usageLimitNoticeResetAt,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES, type ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
@@ -15,6 +15,7 @@ import {
   isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
   ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   SKILL_REQUIRES_NEW_TURN_CODE,
   OrchestrationV2DispatchCommandError,
   orchestrationV2RunWorkStartedAt,
@@ -483,6 +484,31 @@ export function deriveResumableRunId(
     return null;
   }
   return run.id;
+}
+
+/**
+ * The error row that offers Retry: the failure that ended the thread's latest turn. Failures with
+ * their own way forward (usage limits, a missing folder, workspace setup) keep that one instead.
+ */
+export function retryableFailureItemId(
+  structure: Pick<ThreadStructure, "thread" | "runs" | "turnItems"> | null,
+): TurnItemId | null {
+  if (structure === null || structure.thread.archivedAt !== null) return null;
+  const run = latestExecutedRun(structure.runs);
+  const item = latestRootProviderFailureItem(run, structure.turnItems);
+  if (
+    run === null ||
+    item === null ||
+    item.failure.class === "usage_limit" ||
+    item.failure.code === WORKSPACE_MISSING_ERROR_CODE ||
+    item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE ||
+    !structure.turnItems.some(
+      (candidate) => candidate.type === "user_message" && candidate.messageId === run.userMessageId,
+    )
+  ) {
+    return null;
+  }
+  return item.id;
 }
 
 function runProviderSession(

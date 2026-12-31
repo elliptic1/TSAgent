@@ -72,6 +72,7 @@ import { textDirection } from "~/textDirection";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { FetchedToolOutput, TurnItemDetailStatus, V2ItemInspector } from "./V2ItemInspector";
+import { RetryFailedRunButton } from "./RetryFailedRunButton";
 import { ThreadNameLink } from "./ThreadNameLink";
 import { SubagentNotificationLink } from "./V2LifecycleRow";
 import {
@@ -584,6 +585,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               <T>Retry</T>
             </Button>
           </div>
+        ) : null}
+        {item.runId !== null && threadRef !== null ? (
+          <RetryFailedRunButton threadRef={threadRef} itemId={item.id} runId={item.runId} />
         ) : null}
       </WorkLogRow>
     );

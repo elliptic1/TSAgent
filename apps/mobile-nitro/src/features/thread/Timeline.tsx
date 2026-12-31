@@ -10,7 +10,10 @@ import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplat
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { commandNotificationLabel } from "@t3tools/shared/toolActivity";
-import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  notificationChildThreadId,
+  retryableFailureItemId,
+} from "@t3tools/client-runtime/state/thread-execution";
 import {
   type SubagentThreadTarget,
   subagentThreadTarget,
@@ -50,7 +53,13 @@ import {
   toolGroupAction,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
-import { type EnvironmentId, type RunId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import {
+  type EnvironmentId,
+  type RunId,
+  type TurnItemId,
+  MessageId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ToolActivityIcon } from "@t3tools/contracts/providerRuntime";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ReviewCommentContextRecord } from "@t3tools/contracts/composerContext";
@@ -96,8 +105,12 @@ import { environmentPresentations } from "../../state/environments.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useScheduledTaskTitle } from "../../state/server.ts";
-import { environmentThreadDetails, environmentThreadShells } from "../../state/threads.ts";
+import { useEnvironmentScope, useScheduledTaskTitle } from "../../state/server.ts";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+} from "../../state/threads.ts";
 import { TABULAR_FONT } from "../../ui/fonts.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -105,7 +118,7 @@ import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
 import { colorWithAlpha, type Theme, useTheme } from "../../ui/theme.ts";
-import { alert, prompt } from "../../ui/uikit.ts";
+import { alert, impactHaptic, prompt, showAlert } from "../../ui/uikit.ts";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import { VoiceMessage } from "./AttachmentStrip.tsx";
 import {
@@ -1588,6 +1601,51 @@ export function CommandOutputNotice({ path }: { path: string | null }) {
   );
 }
 
+/** Sends the message of the thread's failed latest turn again. Renders only on that turn's error. */
+function RetryFailedRunButton(props: { readonly itemId: TurnItemId; readonly runId: RunId }) {
+  const m = useMessages();
+  const { threadRef } = useActions();
+  const retryable =
+    useAtomValue(environmentThreadDetails.structureValueAtom(threadRef, retryableFailureItemId)) ===
+    props.itemId;
+  const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+  const [busy, setBusy] = useState(false);
+  if (!retryable || !canOperate) return null;
+  const onRetry = async () => {
+    setBusy(true);
+    impactHaptic();
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      threadEnvironment.retryFailedRun,
+      {
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId, runId: props.runId, creationSource: "mobile" },
+      },
+      { reportFailure: false },
+    );
+    // On success the new turn removes this button, so it stays disabled until then.
+    if (result._tag === "Success") return;
+    setBusy(false);
+    if (isAtomCommandInterrupted(result)) return;
+    void showAlert(
+      mNow(msg("Could not retry")),
+      errorDisplayMessage(squashAtomCommandFailure(result), mNow) ?? "",
+    );
+  };
+  return (
+    <View layout={{ flexDirection: "row", marginLeft: 26, paddingTop: 6, paddingBottom: 4 }}>
+      <Button
+        label={m(msg("Retry"))}
+        icon="arrow.clockwise"
+        tone="secondary"
+        compact
+        disabled={busy}
+        onPress={() => void onRetry()}
+      />
+    </View>
+  );
+}
+
 function ErrorRow(props: { readonly row: ThreadFeedActivity }) {
   const theme = useTheme();
   const m = useMessages();
@@ -1630,19 +1688,20 @@ function ErrorRow(props: { readonly row: ThreadFeedActivity }) {
       )}
     </Pressable>
   );
-  return verificationUrl === undefined ? (
-    errorRow
-  ) : (
+  return (
     <View>
       {errorRow}
-      <View layout={{ flexDirection: "row", marginLeft: 26, paddingTop: 6, paddingBottom: 4 }}>
-        <Button
-          label={m(msg("Verify Google account"))}
-          tone="secondary"
-          compact
-          onPress={() => openUrl(verificationUrl)}
-        />
-      </View>
+      {item.runId === null ? null : <RetryFailedRunButton itemId={item.id} runId={item.runId} />}
+      {verificationUrl === undefined ? null : (
+        <View layout={{ flexDirection: "row", marginLeft: 26, paddingTop: 6, paddingBottom: 4 }}>
+          <Button
+            label={m(msg("Verify Google account"))}
+            tone="secondary"
+            compact
+            onPress={() => openUrl(verificationUrl)}
+          />
+        </View>
+      )}
     </View>
   );
 }
