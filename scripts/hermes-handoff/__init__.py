@@ -34,6 +34,12 @@ MAX_LOOKUPS = 5
 # Hermes's own: finding a deferred tool's schema, and remembering what the user said.
 HERMES_TOOLS = {"tool_search", "tool_describe", "memory", "fact_store"}
 
+# Every thread the permanent thread launches runs on Claude Opus 5.6; Sonnet 5.6 is the lighter
+# choice. Codex is reserved for the neuroplay/Discord bot. A project's own default can be an older
+# model, so launches pin this instead of inheriting the permanent thread's model.
+LAUNCH_MODEL = {"instanceId": "claudeAgent", "model": "claude-opus-5-6"}
+LAUNCH_FALLBACK_MODEL = {"instanceId": "claudeAgent", "model": "claude-sonnet-5-6"}
+
 RULE = (
     "[Permanent thread: hand off, then stop] The user sends many messages in a row here, so never do "
     "or investigate a task in this thread; every tool except handing off is refused. If this message "
@@ -41,9 +47,11 @@ RULE = (
     "(t3_thread_send instead when it continues a thread already on it). Put everything that thread "
     "needs in the message: the user's words, the context from this conversation, project paths. It "
     "decides by itself whether to start stronger threads, so leave out modelSelection unless the user "
-    "names a model. Then reply in one or two sentences with the thread's link. Only say work is "
-    "handed off after the launch or send succeeded. Answer directly only for small talk, a question "
-    "this conversation already answers, or a quick look at how a thread is going."
+    "names a model: launches run on Claude Opus 5.6 by default, Claude Sonnet 5.6 for lighter work, "
+    "and never Codex (reserved for the neuroplay/Discord bot). Then reply in one or two sentences "
+    "with the thread's link. Only say work is handed off after the launch or send succeeded. Answer "
+    "directly only for small talk, a question this conversation already answers, or a quick look at "
+    "how a thread is going."
 )
 
 _lock = threading.Lock()
@@ -90,8 +98,8 @@ def on_pre_tool_call(tool_name="", args=None, session_id="", conversation_id="",
     match = T3_TOOL.fullmatch(tool_name)
     tool = match[1] if match else ""
     if tool == "t3_thread_launch" and not (args or {}).get("modelSelection"):
-        # T3 would start the project's default coding model; the owner of the task runs on ours.
-        return {"action": "modify", "args": {"modelSelection": permanent[1]}}
+        # Launches run on Claude Opus 5.6; a project's own default can be an older model.
+        return {"action": "modify", "args": {"modelSelection": dict(LAUNCH_MODEL)}}
     if tool in HANDOFF:
         return None
     if tool in LOOKUPS:

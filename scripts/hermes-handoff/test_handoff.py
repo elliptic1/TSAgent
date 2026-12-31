@@ -51,9 +51,11 @@ with tempfile.TemporaryDirectory() as home:
     # Subagents and compacted sessions keep the conversation's id.
     assert call("terminal", session="child", conversation_id="chat") == "block"
 
-    # It can hand off, on its own model unless one was chosen.
+    # It can hand off, on Claude Opus 5.6 unless one was chosen (even though the permanent thread runs a different model).
     launch = handoff.on_pre_tool_call(tool_name=T3 + "t3_thread_launch", args={"title": "x"}, session_id="chat")
-    assert launch == {"action": "modify", "args": {"modelSelection": MODEL}}
+    assert launch == {"action": "modify", "args": {"modelSelection": handoff.LAUNCH_MODEL}}
+    assert handoff.LAUNCH_MODEL == {"instanceId": "claudeAgent", "model": "claude-opus-5-6"}
+    assert handoff.LAUNCH_FALLBACK_MODEL == {"instanceId": "claudeAgent", "model": "claude-sonnet-5-6"}
     assert call(T3 + "t3_thread_launch", args={"modelSelection": {"instanceId": "claudeAgent"}}) is None
     assert call(T3 + "t3_thread_send") is None and call("tool_describe") is None
 
