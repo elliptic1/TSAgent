@@ -2856,6 +2856,7 @@ it.effect("agents cannot read or use a tab while the user signs in on it", () =>
         type: () => "log",
         text: () => "code=123456",
         args: () => [],
+        timestamp: () => 0,
       });
       yield* refused;
 

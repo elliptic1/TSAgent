@@ -19,6 +19,7 @@ import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThre
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
+import { startupListSettingsAtom } from "../../state/startup-shells";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
 import { clearComposerDraft } from "../../state/use-composer-drafts";
@@ -47,6 +48,17 @@ import { useStableCallback } from "../../lib/useStableCallback";
 
 function environmentConfigLoaded(environmentId: EnvironmentThreadShell["environmentId"]) {
   return appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId);
+}
+
+/**
+ * Every environment whose config was ever read settles and snoozes. A launch has the rows and their
+ * swipes before the config (`threadListSnoozePresetsAtom`), so what the last one stored counts too.
+ */
+function environmentSupportsTriage(environmentId: EnvironmentThreadShell["environmentId"]) {
+  return (
+    environmentConfigLoaded(environmentId) ||
+    appAtomRegistry.get(startupListSettingsAtom).has(environmentId)
+  );
 }
 
 function environmentSupportsAutoSettleOptOut(
@@ -180,7 +192,7 @@ function useThreadActionExecutor(
     const succeeded = await (async () => {
       if (
         (action === "settle" || action === "unsettle") &&
-        !environmentConfigLoaded(thread.environmentId)
+        !environmentSupportsTriage(thread.environmentId)
       ) {
         Dialog.alert(
           actionFailureTitle(m, action),
@@ -362,7 +374,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
           case "unsnooze":
             return unsnoozeThread(thread);
           case "pin":
-            return pinThread(thread, step.orderKey);
+            return pinThread(thread, step.orderKey, true);
           case "reorderActive": {
             const result = await reorderActiveMutation({
               environmentId: thread.environmentId,
@@ -491,7 +503,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
     }
     snoozeInFlightThreadKeys.current.add(key);
     return (async () => {
-      if (!environmentConfigLoaded(thread.environmentId)) {
+      if (!environmentSupportsTriage(thread.environmentId)) {
         Dialog.alert(
           m(msg("Could not snooze thread")),
           m(
@@ -562,7 +574,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
     }
     snoozeInFlightThreadKeys.current.add(key);
     return (async () => {
-      if (!environmentConfigLoaded(thread.environmentId)) {
+      if (!environmentSupportsTriage(thread.environmentId)) {
         Dialog.alert(
           m(msg("Could not wake thread")),
           m(
@@ -606,9 +618,16 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
     onSucceeded?: (value: unknown) => void,
   ) =>
     (await executeAction("unsettle", thread, undefined, restoreUnsettledAt, onSucceeded)) === true;
-  const pinThread = async (thread: EnvironmentThreadShell, restoreOrderKey?: string | null) => {
-    if (!checkThreadOperationPermission(m, thread, m(msg("Could not pin thread")))) return false;
-    if (!environmentConfigLoaded(thread.environmentId)) {
+  const pinThread = async (
+    thread: EnvironmentThreadShell,
+    restoreOrderKey?: string | null,
+    /** A launch can settle a pinned thread before it has read the config, or this session. */
+    isUndo = false,
+  ) => {
+    if (!checkThreadOperationPermission(m, thread, m(msg("Could not pin thread")), isUndo)) {
+      return false;
+    }
+    if (!(isUndo ? environmentSupportsTriage : environmentConfigLoaded)(thread.environmentId)) {
       Dialog.alert(
         m(msg("Could not pin thread")),
         m(
@@ -985,7 +1004,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
         failures.push(m(msg("This connection cannot change threads.")));
         continue;
       }
-      if (!environmentConfigLoaded(thread.environmentId)) {
+      if (!environmentSupportsTriage(thread.environmentId)) {
         failures.push(
           m(
             msg(
@@ -1054,7 +1073,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
         failures.push(m(msg("This connection cannot change threads.")));
         continue;
       }
-      if (!environmentConfigLoaded(thread.environmentId)) {
+      if (!environmentSupportsTriage(thread.environmentId)) {
         failures.push(
           m(
             msg(
@@ -1119,7 +1138,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
         failures.push(m(msg("This connection cannot change threads.")));
         continue;
       }
-      if (!environmentConfigLoaded(thread.environmentId)) {
+      if (!environmentSupportsTriage(thread.environmentId)) {
         failures.push(
           m(
             msg(
@@ -1209,7 +1228,7 @@ export function useThreadListActions(options: { readonly dismissRows?: boolean }
         failures.push(m(msg("This connection cannot change threads.")));
         continue;
       }
-      if (!environmentConfigLoaded(thread.environmentId)) {
+      if (!environmentSupportsTriage(thread.environmentId)) {
         failures.push(
           m(
             msg(

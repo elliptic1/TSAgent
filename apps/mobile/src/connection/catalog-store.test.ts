@@ -11,7 +11,8 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { EMPTY_CONNECTION_CATALOG_DOCUMENT } from "@t3tools/client-runtime/platform";
 import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
-import { make, CONNECTION_CATALOG_KEY, LEGACY_CONNECTIONS_KEY } from "./catalog-store";
+import { CONNECTION_CATALOG_KEY } from "../lib/launchReads";
+import { make, LEGACY_CONNECTIONS_KEY } from "./catalog-store";
 
 function storage(data: Map<string, string>) {
   return MobileSecureStorage.MobileSecureStorage.of({
