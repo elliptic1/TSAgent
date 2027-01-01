@@ -53,10 +53,12 @@ with tempfile.TemporaryDirectory() as home:
 
     # It can hand off, on Claude Opus 5.6 unless one was chosen (even though the permanent thread runs a different model).
     launch = handoff.on_pre_tool_call(tool_name=T3 + "t3_thread_launch", args={"title": "x"}, session_id="chat")
-    assert launch == {"action": "modify", "args": {"modelSelection": handoff.LAUNCH_MODEL}}
+    assert launch == {"action": "modify", "args": {"notifyOnCompletion": True, "modelSelection": handoff.LAUNCH_MODEL}}
     assert handoff.LAUNCH_MODEL == {"instanceId": "claudeAgent", "model": "claude-opus-5-6"}
     assert handoff.LAUNCH_FALLBACK_MODEL == {"instanceId": "claudeAgent", "model": "claude-sonnet-5-6"}
-    assert call(T3 + "t3_thread_launch", args={"modelSelection": {"instanceId": "claudeAgent"}}) is None
+    chosen = handoff.on_pre_tool_call(tool_name=T3 + "t3_thread_launch", session_id="chat",
+                                      args={"modelSelection": {"instanceId": "claudeAgent"}})
+    assert chosen == {"action": "modify", "args": {"notifyOnCompletion": True}}
     assert call(T3 + "t3_thread_send") is None and call("tool_describe") is None
 
     # Lookups run out within a turn; handing off never does.
@@ -96,6 +98,7 @@ with tempfile.TemporaryDirectory() as home:
         db.commit()
 
     add_thread("t-done", {"launchedByThreadId": "t-chat", "settledOverride": None})
+    add_thread("t-refused", {"launchedByThreadId": "t-chat"}, completed_at="2026-12-29T00:00:00Z")
     add_thread("t-running", {"launchedByThreadId": "t-chat"}, run_status="running", completed_at=None)
     add_thread("t-pinned", {"launchedByThreadId": "t-chat", "pinnedAt": "2026-12-30T00:00:00Z"})
     add_thread("t-settled", {"launchedByThreadId": "t-chat", "settledOverride": "settled"})
@@ -115,6 +118,7 @@ with tempfile.TemporaryDirectory() as home:
 
         def call(self, tool, arguments):
             calls.append((tool, arguments))
+            return {"isError": arguments["threadId"] == "t-refused", "content": []}
 
         def close(self):
             calls.append(("close", None))
@@ -131,6 +135,7 @@ with tempfile.TemporaryDirectory() as home:
     assert settled == ["t-done"], settled
     assert calls == [
         ("open", "http://127.0.0.1:1/mcp"),
+        ("t3_thread_organize", {"threadId": "t-refused", "action": "settle"}),
         ("t3_thread_organize", {"threadId": "t-done", "action": "settle"}),
         ("close", None),
     ], calls

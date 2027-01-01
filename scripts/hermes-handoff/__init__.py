@@ -8,6 +8,7 @@ Install: ln -s <checkout>/scripts/hermes-handoff ~/.hermes/plugins/t3-handoff
          hermes plugins enable t3-handoff
 """
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -15,6 +16,8 @@ import threading
 import urllib.request
 from contextlib import closing
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # ponytail: one T3 home. Read it from plugin config if Hermes ever serves two T3 servers.
 USERDATA = Path.home() / ".t3-fork" / "userdata"
@@ -51,7 +54,13 @@ RULE = (
     "and never Codex (reserved for the neuroplay/Discord bot). Then reply in one or two sentences "
     "with the thread's link. Only say work is handed off after the launch or send succeeded. Answer "
     "directly only for small talk, a question this conversation already answers, or a quick look at "
-    "how a thread is going."
+    "how a thread is going. "
+    "Keep finished threads settled. When a message says a thread you launched ended, read its last "
+    "message and tell the user the result in a sentence or two with its link. Then look for other "
+    "finished threads you launched with t3_thread_list (settled: false) and settle each with "
+    "t3_thread_organize, including ones the user wrote in. Leave a thread open only while it is "
+    "working or needs an answer from the user, and say which answer; if it was already settled, "
+    "unsettle it. Never settle threads the user started or this one."
 )
 
 _lock = threading.Lock()
@@ -97,9 +106,13 @@ def on_pre_tool_call(tool_name="", args=None, session_id="", conversation_id="",
         return None
     match = T3_TOOL.fullmatch(tool_name)
     tool = match[1] if match else ""
-    if tool == "t3_thread_launch" and not (args or {}).get("modelSelection"):
-        # Launches run on Claude Opus 5.6; a project's own default can be an older model.
-        return {"action": "modify", "args": {"modelSelection": dict(LAUNCH_MODEL)}}
+    if tool == "t3_thread_launch":
+        # The end of the thread wakes this one, which is when finished threads get settled.
+        changes = {"notifyOnCompletion": True}
+        if not (args or {}).get("modelSelection"):
+            # Launches run on Claude Opus 5.6; a project's own default can be an older model.
+            changes["modelSelection"] = dict(LAUNCH_MODEL)
+        return {"action": "modify", "args": changes}
     if tool in HANDOFF:
         return None
     if tool in LOOKUPS:
@@ -257,10 +270,12 @@ def settle_finished_threads(permanent_thread_id):
     endpoint = os.environ.get("T3_ACP_MCP_ENDPOINT")
     authorization = os.environ.get("T3_ACP_MCP_AUTHORIZATION")
     if not endpoint or not authorization:
+        logger.warning("t3-handoff: not settling threads, T3's MCP endpoint is not in the environment")
         return []
     try:
         thread_ids = _finished_thread_ids(permanent_thread_id)
-    except (OSError, ValueError, sqlite3.Error):
+    except (OSError, ValueError, sqlite3.Error) as error:
+        logger.warning("t3-handoff: reading finished threads failed: %r", error)
         return []
     if not thread_ids:
         return []
@@ -269,10 +284,17 @@ def settle_finished_threads(permanent_thread_id):
     try:
         session.open()
         for thread_id in thread_ids:
-            session.call("t3_thread_organize", {"threadId": thread_id, "action": "settle"})
+            try:
+                result = session.call("t3_thread_organize", {"threadId": thread_id, "action": "settle"})
+            except RuntimeError as error:  # T3 answered with an error; the next thread may still settle
+                logger.warning("t3-handoff: settling %s failed: %s", thread_id, error)
+                continue
+            if isinstance(result, dict) and result.get("isError"):
+                logger.warning("t3-handoff: T3 refused to settle %s: %s", thread_id, result.get("content"))
+                continue
             settled.append(thread_id)
-    except Exception:  # a settlement problem must never break the model call
-        pass
+    except Exception as error:  # a settlement problem must never break the model call
+        logger.warning("t3-handoff: settling threads failed: %r", error)
     finally:
         session.close()
     return settled
