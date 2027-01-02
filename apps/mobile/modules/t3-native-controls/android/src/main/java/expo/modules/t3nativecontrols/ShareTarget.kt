@@ -10,6 +10,7 @@ import androidx.core.graphics.drawable.IconCompat
 /** One thread offered by name in the share sheet. The app itself decides where a share goes. */
 object ShareTarget {
   private const val ID = "share-target"
+  private const val LAST = 100
 
   // The <share-target> that withAndroidShareTarget.cjs declares names the same category.
   private const val CATEGORY = "com.t3tools.t3code.SHARE_TARGET"
@@ -21,9 +22,10 @@ object ShareTarget {
       .setCategories(setOf(CATEGORY))
       .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(context.packageName))
       .setLongLived(true)
-      .setExcludedFromSurfaces(ShortcutInfoCompat.SURFACE_LAUNCHER)
+      // Hiding it from the launcher would hide it from the share sheet too, so it goes last there.
+      .setRank(LAST)
       .build()
-    ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+    ShortcutManagerCompat.addDynamicShortcuts(context, listOf(shortcut))
   }
 
   fun clear(context: Context) {
