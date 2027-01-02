@@ -40,7 +40,20 @@ with tempfile.TemporaryDirectory() as home:
     db.execute("CREATE TABLE orchestration_v2_projection_messages"
                " (message_id, thread_id, role, payload_json)")
     db.execute("CREATE TABLE orchestration_v2_projection_runtime_requests (thread_id, status)")
+    db.execute("CREATE TABLE projection_projects (project_id, title, workspace_root, deleted_at, archived_at)")
+    for project in (("mac-ws", "workspace", "/Users/t/workspace"), ("mac-game", "game", "/Users/t/workspace/game"),
+                    ("mac-scales", "scales practice", "/Users/t/x/scales-practice"),
+                    ("mac-holo", "holodeck", "/Users/t/workspace/holodeck")):
+        db.execute("INSERT INTO projection_projects VALUES (?, ?, ?, NULL, NULL)", project)
     db.commit()
+    (Path(home) / "environment-id").write_text("mac\n")
+    BOX = {"workspace": "/home/t/workspace", "folders": ["game", "neckwise"], "projects": [
+        ["box-ws", "t3os workspace", "/home/t/workspace"], ["box-game", "Game", "/home/t/workspace/game"],
+        ["box-scales", "scales practice", "/home/t/workspace/neckwise"]]}
+    handoff._ask_box = lambda: BOX
+    handoff.MAC_FOLDERS = (Path(home) / "workspace",)
+    for folder in ("game", "holodeck", ".hidden"):
+        (Path(home) / "workspace" / folder).mkdir(parents=True)
     permanent("t-chat")
 
     # The permanent thread cannot work, by any route.
@@ -53,12 +66,44 @@ with tempfile.TemporaryDirectory() as home:
 
     # It can hand off, on Claude Opus 5.6 unless one was chosen (even though the permanent thread runs a different model).
     launch = handoff.on_pre_tool_call(tool_name=T3 + "t3_thread_launch", args={"title": "x"}, session_id="chat")
-    assert launch == {"action": "modify", "args": {"notifyOnCompletion": True, "modelSelection": handoff.LAUNCH_MODEL}}
+    on_box = {"notifyOnCompletion": True, "environmentId": handoff.T3OS, "projectId": "box-ws"}
+    assert launch == {"action": "modify", "args": {**on_box, "modelSelection": handoff.LAUNCH_MODEL}}
     assert handoff.LAUNCH_MODEL == {"instanceId": "claudeAgent", "model": "claude-opus-5-6"}
     assert handoff.LAUNCH_FALLBACK_MODEL == {"instanceId": "claudeAgent", "model": "claude-sonnet-5-6"}
     chosen = handoff.on_pre_tool_call(tool_name=T3 + "t3_thread_launch", session_id="chat",
                                       args={"modelSelection": {"instanceId": "claudeAgent"}})
-    assert chosen == {"action": "modify", "args": {"notifyOnCompletion": True}}
+    assert chosen == {"action": "modify", "args": on_box}
+
+    # Launches run on t3os, in its copy of the project; the Mac only when asked, or with the reason said.
+    def place(**args):
+        result = handoff.on_pre_tool_call(tool_name=T3 + "t3_thread_launch", args=args, session_id="chat")
+        if result["action"] == "block":
+            assert "environmentId mac" in result["message"], result
+            return "block"
+        return result["args"].get("environmentId"), result["args"].get("projectId")
+
+    for wanted, project in (("game", "box-game"), ("mac-game", "box-game"), ("box-game", "box-game"),
+                            ("mac-ws", "box-ws"), ("mac-scales", "box-scales")):
+        assert place(projectId=wanted) == (handoff.T3OS, project), wanted
+    assert place(projectId="game", environmentId=handoff.T3OS) == (handoff.T3OS, "box-game")
+    assert place(scratch=True) == (handoff.T3OS, None)
+    assert place(projectId="holodeck") == place(projectId="nowhere") == "block"
+    assert place(attachments=[{}]) == place(workspaceStrategy={"type": "existing_worktree"}) == "block"
+    assert place(projectId="holodeck", environmentId="mac") == (None, "mac-holo")
+    assert place(environmentId="mac") == (None, None)
+    advice = handoff._machines()
+    assert "there: holodeck." in advice and "(game, neckwise)" in advice, advice
+    handoff._ask_box = lambda: None
+    assert place() == "block" and "not answering" in handoff._machines()
+    assert place(environmentId="mac") == (None, None)
+    handoff._ask_box = lambda: BOX
+
+    # A call about a thread the Mac does not have goes to t3os; one about its own stays.
+    remote = handoff.on_pre_tool_call(tool_name=T3 + "t3_thread_organize", session_id="chat",
+                                      args={"threadId": "t-away", "action": "settle"})
+    assert remote == {"action": "modify", "args": {"environmentId": handoff.T3OS}}
+    assert call(T3 + "t3_thread_read", turn="away", args={"threadId": "t-away"}) == "modify"
+    assert call(T3 + "t3_thread_send", args={"threadId": "t-other"}) is None
     assert call(T3 + "t3_thread_send") is None and call("tool_describe") is None
 
     # Lookups run out within a turn; handing off never does.

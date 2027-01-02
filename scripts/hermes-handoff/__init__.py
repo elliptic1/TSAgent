@@ -12,7 +12,9 @@ import logging
 import os
 import re
 import sqlite3
+import subprocess
 import threading
+import time
 import urllib.request
 from contextlib import closing
 from pathlib import Path
@@ -43,6 +45,11 @@ HERMES_TOOLS = {"tool_search", "tool_describe", "memory", "fact_store"}
 LAUNCH_MODEL = {"instanceId": "claudeAgent", "model": "claude-opus-5-6"}
 LAUNCH_FALLBACK_MODEL = {"instanceId": "claudeAgent", "model": "claude-sonnet-5-6"}
 
+# New threads run on the Linux box; the Mac is for work that needs macOS or files only it has.
+T3OS = "b4548ce2-a6a7-47b0-b9f3-467611be754e"
+T3OS_SSH = "t3os"
+MAC_FOLDERS = (Path.home() / "workspace", Path.home() / ".t3-fork" / "projects")
+
 RULE = (
     "[Permanent thread: hand off, then stop] The user sends many messages in a row here, so never do "
     "or investigate a task in this thread; every tool except handing off is refused. If this message "
@@ -60,12 +67,14 @@ RULE = (
     "finished threads you launched with t3_thread_list (settled: false) and settle each with "
     "t3_thread_organize, including ones the user wrote in. Leave a thread open only while it is "
     "working or needs an answer from the user, and say which answer; if it was already settled, "
-    "unsettle it. Never settle threads the user started or this one."
+    "unsettle it. Never settle threads the user started or this one. Threads run on two machines: to "
+    "list the ones on t3os, call t3_thread_list again with its environmentId, " + T3OS + "."
 )
 
 _lock = threading.Lock()
 _last = None  # the permanent thread as last read, kept while T3's files are briefly unreadable
 _lookups = ("", 0)  # turn id, lookups made in it
+_box = (0.0, None)  # when t3os was last asked, and what it has: None when it did not answer
 
 
 def _read_permanent():
@@ -98,6 +107,123 @@ def _permanent(*session_ids):
     return found if found and found[0] in session_ids else None
 
 
+# Runs on t3os: its T3 projects and the folders in its workspace.
+BOX_SURVEY = """
+import json, pathlib, sqlite3
+home = pathlib.Path.home()
+db = sqlite3.connect(f"file:{home}/.t3/userdata/statev2.sqlite?mode=ro", uri=True, timeout=2)
+rows = db.execute("SELECT project_id, title, workspace_root FROM projection_projects"
+                  " WHERE deleted_at IS NULL AND archived_at IS NULL").fetchall()
+print(json.dumps({"projects": rows, "workspace": str(home / "workspace"),
+                  "folders": [p.name for p in (home / "workspace").iterdir() if p.is_dir()]}))
+"""
+
+
+def _ask_box():
+    """What t3os has, or None when it does not answer. Asked at most once a minute."""
+    global _box
+    asked, found = _box
+    if asked and time.monotonic() - asked < 60:
+        return found
+    try:
+        done = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", T3OS_SSH, "python3 -I -"],
+            input=BOX_SURVEY, capture_output=True, text=True, timeout=8, check=True)
+        found = json.loads(done.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        logger.warning("t3-handoff: t3os did not answer: %r", error)
+        found = None
+    _box = (time.monotonic(), found)
+    return found
+
+
+def _mac():
+    return (USERDATA / "environment-id").read_text().strip()
+
+
+def _query(sql, *values):
+    uri = (USERDATA / "statev2.sqlite").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
+        return db.execute(sql, values).fetchall()
+
+
+def _mac_projects():
+    return _query("SELECT project_id, title, workspace_root FROM projection_projects"
+                  " WHERE deleted_at IS NULL AND archived_at IS NULL")
+
+
+def _key(name):
+    return re.sub(r"[-_ ]", "", name).lower()
+
+
+def _find_project(wanted, projects):
+    """A project by id, else by folder name or title."""
+    wanted = str(wanted)
+    by_id = next((p for p in projects if p[0] == wanted), None)
+    names = lambda p: (_key(Path(p[2]).name), _key(p[1]))
+    return by_id or next((p for p in projects if _key(Path(wanted).name) in names(p)), None)
+
+
+def _place_launch(args):
+    """(arguments to add, reason to refuse) so a launch runs on t3os unless the Mac was asked for."""
+    mac, wanted, machine = _mac(), args.get("projectId"), args.get("environmentId")
+    on_mac = f"Launch again with environmentId {mac} to run it on the Mac, and tell the user why it is there."
+    if machine and machine != T3OS:
+        found = _find_project(wanted, _mac_projects()) if wanted and machine == mac else None
+        return ({"projectId": found[0]} if found else {}), None
+    if args.get("attachments"):
+        return {}, f"Attachments cannot be sent to t3os. {on_mac}"
+    if (args.get("workspaceStrategy") or {}).get("type") == "existing_worktree":
+        return {}, f"That worktree is on the Mac. {on_mac}"
+    box = _ask_box()
+    if box is None:
+        return {}, f"t3os is not answering. {on_mac}"
+    if args.get("scratch"):
+        return {"environmentId": T3OS}, None
+    found = _find_project(wanted or box["workspace"], box["projects"])
+    if found is None:
+        # A Mac project id: look for the same project by its folder, then its title.
+        here = next((p for p in _mac_projects() if p[0] == str(wanted)), None)
+        found = here and (_find_project(here[2], box["projects"]) or _find_project(here[1], box["projects"]))
+        if not found:
+            return {}, f"{here[1] if here else wanted} is not a project on t3os. {on_mac}"
+    return {"environmentId": T3OS, "projectId": found[0]}, None
+
+
+def _machines():
+    """What the permanent thread has to know to pick a machine."""
+    mac, box = _mac(), _ask_box()
+    if box is None:
+        return (f" [Machine] t3os, the Linux box threads normally run on, is not answering. Launch on the Mac "
+                f"with environmentId {mac} and tell the user that is why.")
+    there = {_key(name) for name in box["folders"]} | {_key(p[1]) for p in box["projects"]}
+    # A linked worktree (.git is a file) belongs to a repository already counted.
+    only_mac = sorted({
+        folder.name for root in MAC_FOLDERS if root.is_dir() for folder in root.iterdir()
+        if folder.is_dir() and not folder.name.startswith((".", "_")) and not (folder / ".git").is_file()
+        and _key(folder.name) not in there
+    })
+    names = sorted(Path(p[2]).name for p in box["projects"] if p[2] != box["workspace"])
+    return (
+        " [Machine] Launches run on the Linux box t3os by themselves: leave out environmentId, and pass the "
+        f"folder name as projectId when the work belongs to one of its projects ({', '.join(names)}); leave "
+        f"projectId out for anything else. Pass environmentId {mac} to launch on the Mac only when the user "
+        "asks for it or the work needs macOS, Xcode, iOS, a signed release build, a device or app on the "
+        "Mac, this TSAgent install, or a folder that exists only there: "
+        f"{', '.join(only_mac)}. Say in your reply when a thread runs on the Mac and why. If a launch on "
+        "t3os fails, launch on the Mac and say so."
+    )
+
+
+def _elsewhere(tool, args):
+    """The machine to add to a call about a thread the Mac does not have."""
+    thread_id = args.get("threadId")
+    if not thread_id or args.get("environmentId") or tool == "t3_thread_send_attachments":
+        return None
+    known = _query("SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ?", thread_id)
+    return None if known else {"action": "modify", "args": {"environmentId": T3OS}}
+
+
 def on_pre_tool_call(tool_name="", args=None, session_id="", conversation_id="", turn_id="", **_):
     global _lookups
     # The conversation id outlives compaction and covers Hermes's own subagents.
@@ -112,16 +238,19 @@ def on_pre_tool_call(tool_name="", args=None, session_id="", conversation_id="",
         if not (args or {}).get("modelSelection"):
             # Launches run on Claude Opus 5.6; a project's own default can be an older model.
             changes["modelSelection"] = dict(LAUNCH_MODEL)
-        return {"action": "modify", "args": changes}
+        placed, refusal = _place_launch(args or {})
+        if refusal:
+            return {"action": "block", "message": f"Not launched: {refusal}"}
+        return {"action": "modify", "args": {**changes, **placed}}
     if tool in HANDOFF:
-        return None
+        return _elsewhere(tool, args or {})
     if tool in LOOKUPS:
         with _lock:
             turn, count = _lookups
             count = count + 1 if turn == turn_id else 1
             _lookups = (turn_id, count)
         if count <= MAX_LOOKUPS:
-            return None
+            return _elsewhere(tool, args or {})
     return {
         "action": "block",
         "message": f"Not run: {tool or tool_name} is refused in the permanent thread, which only hands work "
@@ -309,7 +438,11 @@ def on_pre_llm_call(session_id="", **_):
         permanent_thread_id = None
     if permanent_thread_id:
         settle_finished_threads(permanent_thread_id)
-    return {"context": RULE}
+    try:
+        return {"context": RULE + _machines()}
+    except (OSError, ValueError, sqlite3.Error) as error:
+        logger.warning("t3-handoff: no machine advice: %r", error)
+        return {"context": RULE}
 
 
 def register(ctx):
