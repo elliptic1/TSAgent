@@ -623,6 +623,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             environmentMachine={machineByEnvironmentId.get(item.pendingTask.environmentId)}
             pane="sidebar"
             showPendingDivider={item.showPendingDivider}
+            showPendingEndDivider={item.showPendingEndDivider}
             jumpHint={jumpHintByKey?.get(item.key)}
             onSelectPendingTask={props.onOpenPendingTask}
             onDeletePendingTask={confirmDeletePendingTask}

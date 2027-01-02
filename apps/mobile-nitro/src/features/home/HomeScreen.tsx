@@ -231,6 +231,7 @@ type Rows = {
   pending: {
     readonly task: PendingTask;
     readonly showDivider: boolean;
+    readonly showEndDivider: boolean;
     readonly environmentLabel: string | null;
     readonly machine: EnvironmentMachineKind | undefined;
     readonly projectIconFallbacks: ReadonlyArray<EnvironmentProject> | undefined;
@@ -288,6 +289,7 @@ const chatRenderers: ListRenderers<Rows> = {
     <PendingTaskRow
       task={item.data.task}
       showDivider={item.data.showDivider}
+      showEndDivider={item.data.showEndDivider}
       environmentLabel={item.data.environmentLabel}
       machine={item.data.machine}
       projectIconFallbacks={item.data.projectIconFallbacks}
@@ -422,6 +424,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.task === right.data.task &&
     left.data.jumpHint === right.data.jumpHint &&
     left.data.showDivider === right.data.showDivider &&
+    left.data.showEndDivider === right.data.showEndDivider &&
     left.data.environmentLabel === right.data.environmentLabel &&
     left.data.machine === right.data.machine &&
     left.data.sidebarPane === right.data.sidebarPane &&
@@ -1582,6 +1585,7 @@ function ChatsContent() {
           data: {
             task: entry.pendingTask,
             showDivider: entry.showPendingDivider,
+            showEndDivider: entry.showPendingEndDivider,
             environmentLabel:
               environmentCount > 1 ? (labelByEnvironmentId.get(environmentId) ?? null) : null,
             machine: machineByEnvironmentId.get(environmentId),

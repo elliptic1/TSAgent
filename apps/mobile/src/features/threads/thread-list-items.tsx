@@ -1291,6 +1291,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   readonly environmentMachine?: EnvironmentMachineKind;
   readonly pane?: "screen" | "sidebar";
   readonly showPendingDivider: boolean;
+  readonly showPendingEndDivider: boolean;
   /** The thread jump shortcut, while its modifier is held. */
   readonly jumpHint?: string | undefined;
   readonly showTrailingDivider?: boolean;
@@ -1516,6 +1517,11 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
         </ThreadSwipeable>
         {props.jumpHint ? <ThreadJumpHintBadge label={props.jumpHint} /> : null}
       </View>
+      {props.showPendingEndDivider ? (
+        <View
+          className={cn("my-2 h-px", sidebarPane ? "mx-3 bg-drawer-border" : "mx-5 bg-border")}
+        />
+      ) : null}
     </>
   );
 }, rowPropsEqual);

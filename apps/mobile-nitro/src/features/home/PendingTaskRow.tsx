@@ -160,6 +160,7 @@ function UnsentDivider(props: { readonly sidebarPane: boolean }) {
 export function PendingTaskRow(props: {
   readonly task: PendingTask;
   readonly showDivider: boolean;
+  readonly showEndDivider: boolean;
   readonly environmentLabel: string | null;
   readonly machine: EnvironmentMachineKind | undefined;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
@@ -317,6 +318,18 @@ export function PendingTaskRow(props: {
           {row}
         </ContextMenu>
       </SwipeActions>
+      {props.showEndDivider ? (
+        <View
+          layout={{
+            height: 1,
+            marginTop: 8,
+            marginBottom: 8,
+            marginLeft: sidebarPane ? 12 : 20,
+            marginRight: sidebarPane ? 12 : 20,
+          }}
+          style={{ background: sidebarPane ? theme.drawerBorder : theme.border }}
+        />
+      ) : null}
     </View>
   );
 }

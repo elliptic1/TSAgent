@@ -940,6 +940,8 @@ export interface ThreadListPendingListItem<
   readonly key: string;
   readonly pendingTask: P;
   readonly showPendingDivider: boolean;
+  /** Last unsent task with threads right below: close the section, which has no heading after it. */
+  readonly showPendingEndDivider: boolean;
   readonly showTrailingDivider: boolean;
 }
 
@@ -1122,6 +1124,7 @@ export function threadListRowsAreEqual<P extends ThreadListPendingTask>(
         previous.key === item.key &&
         previous.pendingTask === item.pendingTask &&
         previous.showPendingDivider === item.showPendingDivider &&
+        previous.showPendingEndDivider === item.showPendingEndDivider &&
         previous.showTrailingDivider === item.showTrailingDivider
       );
     case "list-project-folder":
@@ -1283,6 +1286,7 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
     key: `list-${pendingTask.key}`,
     pendingTask,
     showPendingDivider: index === 0,
+    showPendingEndDivider: false,
     showTrailingDivider: false,
   }));
   const workingCount = input.workingCount ?? 0;
@@ -1370,6 +1374,16 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   return result.map((entry, index) => {
     if (entry.type !== "list-thread" && entry.type !== "list-pending") return entry;
     const next = result[index + 1];
+    if (entry.type === "list-pending") {
+      // Shelves and group headings draw their own line, so only bare rows need one.
+      const showPendingEndDivider =
+        next?.type === "list-thread" || next?.type === "list-project-folder";
+      const showTrailingDivider = next?.type === "list-pending";
+      return showPendingEndDivider === entry.showPendingEndDivider &&
+        showTrailingDivider === entry.showTrailingDivider
+        ? entry
+        : { ...entry, showPendingEndDivider, showTrailingDivider };
+    }
     const showTrailingDivider =
       next?.type === "list-thread" || (next?.type === "list-pending" && !next.showPendingDivider);
     return showTrailingDivider === entry.showTrailingDivider

@@ -808,7 +808,10 @@ describe("buildThreadListRowItems", () => {
           ? item.showTrailingDivider
           : null,
       ),
-    ).toEqual([true, true, true, false, null, false]);
+    ).toEqual([true, true, false, false, null, false]);
+    expect(
+      items.flatMap((item) => (item.type === "list-pending" ? [item.showPendingEndDivider] : [])),
+    ).toEqual([false, false, true]);
   });
 
   it("translates each elapsed time once per build and parses unchanged rows once", () => {
