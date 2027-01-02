@@ -59,6 +59,7 @@ vi.mock("../state/session", () => ({
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
+  readEnvironmentCaptainsEnabled: () => false,
   readEnvironmentServerConfigLoaded: () => true,
   readCanSetPermanentThread: () => false,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
@@ -147,6 +148,11 @@ vi.mock("./useSettings", () => ({
     }),
 }));
 vi.mock("./useNavigateBack", () => ({ useNavigateBack: () => () => recordEffect("back") }));
+vi.mock("./useMoveToCaptain", () => ({
+  captainRefOf: vi.fn(),
+  readCaptainsFor: () => [],
+  useMoveToCaptain: () => vi.fn(),
+}));
 vi.mock("./useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,
   useThreadActions: () =>

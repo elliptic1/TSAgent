@@ -22,6 +22,8 @@ export interface ThreadRowPermissions {
   readonly canGroupThreads: boolean;
   /** The machine keeps a permanent thread and this connection may choose it. */
   readonly canSetPermanentThread: boolean;
+  /** The machine has T3 Captains on, so its threads can become captains. */
+  readonly captainsEnabled: boolean;
 }
 
 export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
@@ -31,6 +33,7 @@ export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
   canMoveThreads: false,
   canGroupThreads: false,
   canSetPermanentThread: false,
+  captainsEnabled: false,
 };
 
 function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions): boolean {
@@ -40,7 +43,8 @@ function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions
     left.canShareWithGuest === right.canShareWithGuest &&
     left.canMoveThreads === right.canMoveThreads &&
     left.canGroupThreads === right.canGroupThreads &&
-    left.canSetPermanentThread === right.canSetPermanentThread
+    left.canSetPermanentThread === right.canSetPermanentThread &&
+    left.captainsEnabled === right.captainsEnabled
   );
 }
 
@@ -88,6 +92,7 @@ export function createThreadRowPermissionsAtom(input: {
           canOperateThread &&
           sessionHasScope(session, AuthSettingsWriteScope) &&
           config?.environment.capabilities.permanentThread === true,
+        captainsEnabled: config?.settings.captainsEnabled === true,
       };
     };
     const next = new Map<EnvironmentId, ThreadRowPermissions>();

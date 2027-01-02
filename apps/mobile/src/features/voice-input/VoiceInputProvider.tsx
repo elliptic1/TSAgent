@@ -101,7 +101,9 @@ const dictationEnabledAtom = Atom.make((get) => {
   if (destination.kind === "cloud") {
     const keysAtom = cloudVoiceKeysAtom(destination.environmentId);
     const keys = get(keysAtom);
-    if (!AsyncResult.isSuccess(keys) || keys.value?.[destination.provider]) return true;
+    // Null while disconnected, when the keys cannot be read.
+    if (!AsyncResult.isSuccess(keys) || !keys.value || keys.value[destination.provider])
+      return true;
     if (!keys.waiting) get.addFinalizer(subscribeAppActive(() => get.refresh(keysAtom)));
     return false;
   }
@@ -175,7 +177,10 @@ export const voiceInputAtom = Atom.make((get) => {
     getSystemDictation: getSystemVoiceDictation,
     recordingDurationMillis: () => recorder.getStatus()?.durationMillis,
     canStart: (rawAudio) =>
-      rawAudio ? registry.get(rawAudioChoiceAtom) === true : registry.get(voiceInputAvailableAtom),
+      rawAudio
+        ? registry.get(rawAudioChoiceAtom) === true
+        : registry.get(voiceInputAvailableAtom) ||
+          registry.get(disconnectedVoiceDestinationAtom) !== null,
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
       if (route) return route.transcriber;
@@ -224,7 +229,9 @@ export const voiceInputAtom = Atom.make((get) => {
     publishAudioLevels: (levels) => audioLevels.set(levels),
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
-  get.subscribe(voiceRouteAtom, () => {
+  // A reconnect changes the route; only a new choice ends the recording.
+  get.subscribe(voiceRouteAtom, () => session.controller.connectionChanged());
+  get.subscribe(voiceGrantAtom, () => {
     if (!session.getSnapshot().rawAudio) session.controller.cancel();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {
@@ -233,9 +240,9 @@ export const voiceInputAtom = Atom.make((get) => {
       session.controller.cancel();
     }
   });
-  get.subscribe(voiceInputAvailableAtom, (available) => {
+  get.subscribe(dictationEnabledAtom, (enabled) => {
     if (
-      !available &&
+      !enabled &&
       !session.getSnapshot().rawAudio &&
       session.controller.currentState.phase === "preparing"
     ) {
