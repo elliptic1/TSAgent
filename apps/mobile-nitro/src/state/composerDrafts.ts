@@ -332,6 +332,15 @@ export function readComposerDraft(key: string): ComposerDraft {
   return appAtomRegistry.get(state).drafts[key] ?? EMPTY_DRAFT;
 }
 
+/** Re-renders a list row only when its draft turns empty or non-empty, not on each keystroke. */
+export function useHasUnsentDraft(key: string): boolean {
+  void load();
+  return useAtomValue(state, ({ drafts }) => {
+    const draft = drafts[key];
+    return !isEmptyComposerDraft(draft) || (draft?.files?.attachments.length ?? 0) > 0;
+  });
+}
+
 /** Resolves once the saved drafts file has been read into memory. */
 export function waitForComposerDraftsLoaded(): Promise<void> {
   return load();

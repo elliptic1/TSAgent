@@ -2536,6 +2536,18 @@ const composerDraftAtom = Atom.family((draftKey: string) =>
 );
 const EMPTY_DRAFT_ATOM = Atom.make(EMPTY_DRAFT);
 
+const hasUnsentDraftAtom = Atom.family((draftKey: string) =>
+  Atom.make((get) => {
+    const draft = get(composerDraftAtom(draftKey));
+    return draft.text.trim().length > 0 || draft.attachments.length > 0;
+  }),
+);
+
+/** Re-renders a list row only when its draft turns empty or non-empty, not on each keystroke. */
+export function useHasUnsentDraft(draftKey: string): boolean {
+  return useAtomValue(hasUnsentDraftAtom(draftKey));
+}
+
 type ComposerDraftsByKey = Readonly<Record<string, ComposerDraft>>;
 const EMPTY_DRAFTS: ComposerDraftsByKey = {};
 function sameDrafts(a: ComposerDraftsByKey, b: ComposerDraftsByKey): boolean {

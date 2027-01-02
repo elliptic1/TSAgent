@@ -84,6 +84,7 @@ import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
+import { useHasUnsentDraft } from "../../state/composerDrafts.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import {
   captainRequestThreadsAtom,
@@ -591,6 +592,7 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
     { name: "exclamationmark.triangle", size: 11, color: attention },
     { name: "tray.and.arrow.up", size: 12, color: tone.muted },
     { name: "pin", size: 11, color: tone.muted },
+    { name: "square.and.pencil", size: 12, color: tone.muted },
     { name: "star.fill", size: 12, color: tone.status ?? theme.primary },
     ...[theme.muted, theme.online, theme.closed, theme.merged].map((color) => ({
       name: "square.3.layers.3d",
@@ -813,6 +815,7 @@ interface ThreadCardProps {
   readonly wokeAt: string | null;
   readonly pinned: boolean;
   readonly hasQueuedMessages: boolean;
+  readonly hasUnsentDraft?: boolean;
   readonly timeLabel: string;
   readonly context: CardContext;
   /** Set for a thread in a group: the row shows only what differs from its siblings. */
@@ -1027,10 +1030,17 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || thread.permanent || hostPressure !== null ? (
+        props.hasQueuedMessages ||
+        props.hasUnsentDraft ||
+        props.pinned ||
+        thread.permanent ||
+        hostPressure !== null ? (
           <>
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
+            ) : null}
+            {props.hasUnsentDraft ? (
+              <Icon name="square.and.pencil" size={12} color={tone.muted} />
             ) : null}
             {thread.permanent ? (
               <Icon name="star.fill" size={12} color={tone.status ?? theme.primary} />
@@ -1192,6 +1202,9 @@ function defaultThreadCard(
         <View layout={STATUS_CLUSTER_LAYOUT}>
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
+          ) : null}
+          {props.hasUnsentDraft ? (
+            <Icon name="square.and.pencil" size={12} color={tone.muted} />
           ) : null}
           {thread.permanent ? (
             <Icon name="star.fill" size={12} color={tone.status ?? theme.primary} />
@@ -1765,6 +1778,11 @@ function ThreadListRowView(props: ThreadRowData) {
     ) : null;
 
   const hostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
+  // The open thread shows its draft in the composer.
+  const hasDraft = useHasUnsentDraft(
+    scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+  );
+  const hasUnsentDraft = hasDraft && !context.selected;
   const projectTitle = project?.title ?? "";
   const openThread = () => {
     requestSearchMatchJump(context.searchMatch);
@@ -1885,6 +1903,7 @@ function ThreadListRowView(props: ThreadRowData) {
               wokeAt: item.item.wokeAt,
               pinned: item.item.pinned,
               hasQueuedMessages: item.hasQueuedMessages,
+              hasUnsentDraft,
               timeLabel: item.timeLabel,
               context,
               tone,
@@ -1907,6 +1926,7 @@ function ThreadListRowView(props: ThreadRowData) {
             wokeAt: item.item.wokeAt,
             pinned: item.item.pinned,
             hasQueuedMessages: item.hasQueuedMessages,
+            hasUnsentDraft,
             timeLabel: item.timeLabel,
             context,
             tone,
@@ -1999,6 +2019,7 @@ function ThreadListRowView(props: ThreadRowData) {
         {item.hasQueuedMessages ? (
           <Icon name="tray.and.arrow.up" size={12} color={tone.muted} />
         ) : null}
+        {hasUnsentDraft ? <Icon name="square.and.pencil" size={12} color={tone.muted} /> : null}
         {folderCard !== null ? (
           renderStatusControl({
             card: folderCard,
