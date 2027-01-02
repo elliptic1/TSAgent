@@ -10423,6 +10423,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     // Queuing a result cannot reopen a settled thread or replace the run a resume targets.
     // Nothing would release any other result, and its limit may have lifted early.
+    // A settled captain hears its results without reopening.
     const limited =
       command.delegatedCompletion !== undefined &&
       pendingMergeBackTransfersForThread(projection).length === 0
@@ -10432,7 +10433,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       limited &&
       limited.providerInstanceId ===
         (command.modelSelection ?? projection.thread.modelSelection).instanceId &&
-      (projection.thread.settledOverride === "settled" ||
+      ((projection.thread.settledOverride === "settled" && projection.thread.captain == null) ||
         (yield* resumesAfterUsageLimit(command.threadId, limited.id).pipe(
           mapDispatchError(command),
         )))
