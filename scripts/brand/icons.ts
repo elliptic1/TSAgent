@@ -204,10 +204,20 @@ export async function writeIcons(root: string): Promise<number> {
 
   const foreground = await png(scene(432, adaptive(MARK)));
   write("apps/mobile/assets/android-icon-foreground.png", foreground);
-  write(
-    "apps/mobile-nitro/android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png",
-    foreground,
-  );
+  // Upstream draws the Nitro app's launcher art as vectors; ours takes their place as PNGs.
+  const nitro = "apps/mobile-nitro/android/app/src/main/res";
+  for (const [name, body] of [
+    ["ic_launcher_foreground", foreground],
+    ["ic_launcher_monochrome", await png(scene(432, adaptive(SILHOUETTE)))],
+  ] as const) {
+    const vector = `${nitro}/drawable/${name}.xml`;
+    if (!NodeFS.existsSync(NodePath.join(root, vector))) {
+      throw new Error(`brand: ${vector} is gone. Upstream moved it: update scripts/brand/icons.ts`);
+    }
+    NodeFS.rmSync(NodePath.join(root, vector));
+    NodeFS.writeFileSync(NodePath.join(root, `${nitro}/drawable/${name}.png`), body);
+    written.add(`${nitro}/drawable/${name}.png`);
+  }
   write("apps/mobile/assets/android-icon-mark.png", await png(scene(432, adaptive(SILHOUETTE))));
   for (const variant of ["dev", "nightly"] as const) {
     write(
