@@ -32,6 +32,8 @@ export function Notice(props: {
   readonly icon?: AppSymbolName;
   readonly iconTone?: "default" | "danger";
   readonly floating?: boolean;
+  /** A second choice beside the message, which should then be short. */
+  readonly action?: { readonly label: string; readonly onPress: () => void };
   readonly onDismiss?: () => void;
   readonly dismissLabel?: string;
 }) {
@@ -45,9 +47,9 @@ export function Notice(props: {
   }, [announcement]);
 
   const content = (
-    <View className="flex-row items-start gap-3">
+    <View className={cn("flex-row gap-3", props.action ? "items-center" : "items-start")}>
       {props.icon ? (
-        <View className="pt-0.5">
+        <View className={props.action ? undefined : "pt-0.5"}>
           <SymbolView
             name={props.icon}
             size={16}
@@ -70,6 +72,18 @@ export function Notice(props: {
           {props.message}
         </AppText>
       </View>
+      {props.action ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={props.action.onPress}
+          hitSlop={12}
+          className="min-h-6 justify-center active:opacity-60"
+        >
+          <AppText textRole="footnote" className="font-t3-semibold text-primary-text">
+            {props.action.label}
+          </AppText>
+        </Pressable>
+      ) : null}
       {props.onDismiss ? (
         <Pressable
           accessibilityRole="button"

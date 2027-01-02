@@ -23,6 +23,8 @@ export interface IncomingShareDraft {
   readonly id: string;
   readonly createdAt: string;
   readonly destination?: IncomingShareDestination;
+  /** The user chose a new thread over the permanent one. */
+  readonly newThread?: boolean;
   readonly text: string;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly warnings: ReadonlyArray<string>;
@@ -43,6 +45,7 @@ export const IncomingShareDraftSchema = Schema.Struct({
   id: Schema.String,
   createdAt: Schema.String,
   destination: Schema.optional(IncomingShareDestinationSchema),
+  newThread: Schema.optional(Schema.Boolean),
   text: Schema.String,
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   warnings: Schema.Array(Schema.String),

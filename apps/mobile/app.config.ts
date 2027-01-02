@@ -515,6 +515,7 @@ const config: ExpoConfig = {
     "./plugins/withAndroidTabletOrientation.cjs",
     "./plugins/withAndroidHardwareKeyboard.cjs",
     "./plugins/withAndroidFreshLaunchIntent.cjs",
+    "./plugins/withAndroidShareTarget.cjs",
     "./plugins/withAndroidViewPreallocationDisabled.cjs",
     ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
   ],

@@ -225,6 +225,7 @@
     "./state/usage-progress": "./src/state/usageProgress.ts",
     "./state/server": "./src/state/server.ts",
     "./state/outdatedServerUpdate": "./src/state/outdatedServerUpdate.ts",
+    "./state/share-destination": "./src/state/shareDestination.ts",
     "./state/session": "./src/state/session.ts",
     "./state/wrapped": "./src/state/wrapped.ts",
     "./state/wrapped-notice": "./src/state/wrappedNotice.ts",

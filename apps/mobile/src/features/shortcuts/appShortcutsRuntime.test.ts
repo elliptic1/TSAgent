@@ -53,6 +53,10 @@ vi.mock("../../state/atom-registry", () => ({
   },
 }));
 vi.mock("../../state/threads", () => ({ environmentThreadShells: {} }));
+vi.mock("../sharing/share-destination", () => ({ shareDestinationAtom: {} }));
+vi.mock("../../native/androidShareTarget", () => ({
+  setAndroidShareTarget: vi.fn(() => Promise.resolve()),
+}));
 vi.mock("./appShortcuts", async () => {
   const actual = await vi.importActual<typeof import("./appShortcuts")>("./appShortcuts");
   return actual;

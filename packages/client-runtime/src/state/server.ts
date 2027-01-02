@@ -1325,6 +1325,14 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:permanent-thread-id:${environmentId}`),
     ),
   );
+  /** True until `permanentThreadIdAtom` comes from read settings, or none are saved. */
+  const permanentThreadUnreadAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(settingsValueAtom(environmentId)) === null &&
+        AsyncResult.isInitial(get(configProjectionStreamFamily(environmentId))),
+    ).pipe(Atom.withLabel(`environment-data:server:permanent-thread-unread:${environmentId}`)),
+  );
   const usagePricesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const overrides = get(settingsValueAtom(environmentId))?.usagePriceOverrides ?? {};
@@ -1676,6 +1684,7 @@ export function createServerEnvironmentAtoms<R, E>(
     hiddenThreadTagsUnreadAtom,
     threadGroupsEnabledAtom,
     permanentThreadIdAtom,
+    permanentThreadUnreadAtom,
     usageModelFilterAtom,
     providersValueAtom,
     /** A thread's MCP servers and skills; `enabled` reads its overrides as of the last fetch. */

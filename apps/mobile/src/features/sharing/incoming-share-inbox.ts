@@ -145,6 +145,14 @@ export class IncomingShareInbox {
     });
   }
 
+  /** Puts a consumed share back, such as one moved out of the thread it went to. */
+  restore(share: IncomingShareDraft): Promise<ReadonlyArray<IncomingShareDraft>> {
+    return this.runExclusive(async () => {
+      await this.dependencies.writeDraft(share);
+      return sortAndDedupeIncomingShares(await this.dependencies.loadDrafts());
+    });
+  }
+
   reserve(
     shareId: string,
     destination: IncomingShareDestination,

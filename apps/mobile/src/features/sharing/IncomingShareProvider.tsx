@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
@@ -26,13 +27,16 @@ import {
 } from "./incoming-share-model";
 import { createIncomingSharePayloadReader } from "./incoming-share-native";
 import { IncomingShareInbox } from "./incoming-share-inbox";
+import { shareDestinationAtom } from "./share-destination";
+import { makeThreadShareImport } from "./threadShareImport";
 import { persistComposerAttachmentFile } from "../../lib/composerImages";
 import { subscribeAppActive } from "../../lib/appState";
 import { coalescedRun } from "../../lib/coalescedRun";
 import { rootNavigationRef } from "../../lib/rootNavigation";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 import { isDraftThreadRoute } from "../threads/thread-route-state";
-import { makeIncomingShareImports } from "../threads/incomingShareImport";
+import { makeIncomingShareImports, type ShareImportDeps } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { loadResizeImageAttachments } from "../../state/preferences";
@@ -42,6 +46,7 @@ import {
   mergeComposerDraftContent,
   scheduleUnusedComposerAttachmentCleanup,
   undoComposerDraftMerge,
+  waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
 import {
   EMPTY_INCOMING_SHARE_PRESENTATION_STATE,
@@ -247,8 +252,10 @@ function isPendingShare(shareId: string | undefined): boolean {
 }
 
 /** Hands the oldest pending share to the draft on screen once that draft's own imports finished. */
-function handPendingShareToOpenDraft(route: { readonly key: string; readonly params?: object }) {
-  const pendingShareId = snapshot.drafts[0]?.id;
+function handPendingShareToOpenDraft(
+  route: { readonly key: string; readonly params?: object },
+  pendingShareId: string | undefined,
+) {
   const flowKey = newTaskFlowKey(route);
   if (pendingShareId === undefined || flowKey === undefined) return;
   const draft = (route.params as { draft?: { incomingShareId?: string | string[] } }).draft;
@@ -263,6 +270,9 @@ function handPendingShareToOpenDraft(route: { readonly key: string; readonly par
 
 function publish(drafts: ReadonlyArray<IncomingShareDraft>) {
   snapshot = { drafts, isLoading: false };
+  for (const id of newThreadShareIds) {
+    if (!drafts.some((draft) => draft.id === id)) newThreadShareIds.delete(id);
+  }
   for (const listener of snapshotListeners) listener();
   presentPendingIncomingShare();
 }
@@ -307,24 +317,121 @@ const refreshIncomingShares = coalescedRun(async () => {
   }
 });
 
+// A cold start reads saved settings and threads from disk in well under this time. Past it an
+// environment has nothing saved, and the share must not wait for a machine that may be offline.
+const DESTINATION_WAIT_MS = 5_000;
+let stopWaitingForDestination: (() => void) | null = null;
+/** Shares that found no permanent thread; one that turns up later must not take them back. */
+const newThreadShareIds = new Set<string>();
+/** Shares being added to the permanent thread, or whose failure waits for an answer. */
+const threadShareIds = new Set<string>();
+
+function waitForShareDestination(shareIds: ReadonlyArray<string>) {
+  if (stopWaitingForDestination !== null) return;
+  const stop = () => {
+    unsubscribe();
+    clearTimeout(timer);
+    stopWaitingForDestination = null;
+  };
+  const unsubscribe = appAtomRegistry.subscribe(shareDestinationAtom, (destination) => {
+    if (destination.kind === "waiting") return;
+    stop();
+    presentPendingIncomingShare();
+  });
+  const timer = setTimeout(() => {
+    stop();
+    for (const id of shareIds) newThreadShareIds.add(id);
+    presentPendingIncomingShare();
+  }, DESTINATION_WAIT_MS);
+  stopWaitingForDestination = stop;
+}
+
+/** Sends undecided shares to the permanent thread and returns the ones for a new thread. */
+function routePendingShares(): ReadonlyArray<IncomingShareDraft> {
+  const forNewThread = (share: IncomingShareDraft) =>
+    share.newThread === true ||
+    // An interrupted import can only finish in the project it reserved.
+    share.destination !== undefined ||
+    newThreadShareIds.has(share.id);
+  const undecided = snapshot.drafts.filter(
+    (share) => !forNewThread(share) && !threadShareIds.has(share.id),
+  );
+  if (undecided.length > 0) {
+    const destination = appAtomRegistry.get(shareDestinationAtom);
+    if (destination.kind === "waiting") {
+      waitForShareDestination(undecided.map((share) => share.id));
+    } else if (destination.kind === "new") {
+      for (const share of undecided) newThreadShareIds.add(share.id);
+    } else {
+      // The inbox lists the newest first; the composer reads in the order things were shared.
+      void addSharesToThread([...undecided].reverse(), destination.thread);
+    }
+  }
+  return snapshot.drafts.filter(forNewThread);
+}
+
+async function addSharesToThread(
+  shares: ReadonlyArray<IncomingShareDraft>,
+  thread: EnvironmentThreadShell,
+): Promise<void> {
+  const { environmentId, id: threadId } = thread;
+  for (const share of shares) threadShareIds.add(share.id);
+  rootNavigationRef.dispatch(
+    selectWorkspaceDetail({
+      name: "Thread",
+      params: { environmentId: String(environmentId), threadId: String(threadId) },
+    }),
+  );
+  for (const share of shares) {
+    try {
+      await threadShareImport.add(share, {
+        environmentId,
+        draftKey: scopedThreadKey(environmentId, threadId),
+      });
+      threadShareIds.delete(share.id);
+    } catch (error) {
+      console.warn("[incoming-share] could not add to the permanent thread", error);
+      const m = await getMessages();
+      Dialog.alert(
+        m(msg("Could not import shared content")),
+        error instanceof Error
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : m(msg("The shared content could not be saved.")),
+        [
+          { text: m(msg("Dismiss")), style: "cancel" },
+          {
+            text: m(msg("Retry")),
+            onPress: () => {
+              threadShareIds.delete(share.id);
+              presentPendingIncomingShare();
+            },
+          },
+        ],
+      );
+    }
+  }
+}
+
 /**
- * Opens the oldest pending share as a new-task draft unless the user already
- * dismissed it. Runs whenever the inbox or the root navigation state changes.
+ * Adds pending shares to the permanent thread's composer. Without one, or when the user chose a
+ * new thread, opens the newest as a new-task draft unless the user already dismissed it. Runs
+ * whenever the inbox or the root navigation state changes.
  */
 export function presentPendingIncomingShare(): void {
   if (!rootNavigationRef.isReady()) return;
+  // Routing may navigate, so the state is read after it.
+  const pendingShare = routePendingShares()[0];
   const state = rootNavigationRef.getRootState();
   if (!state) return;
   const route = state.routes[state.index];
-  if (route && isDraftThreadRoute(route)) handPendingShareToOpenDraft(route);
+  if (route && isDraftThreadRoute(route)) handPendingShareToOpenDraft(route, pendingShare?.id);
   const transition = transitionIncomingSharePresentation(presentation, {
     isShareSheetPresented: isDraftThreadRoute(state.routes[state.index]),
-    pendingShareId: snapshot.drafts[0]?.id ?? null,
+    pendingShareId: pendingShare?.id ?? null,
   });
   presentation = transition.state;
   if (!transition.shareIdToPresent) return;
-  // An interrupted import can only finish in the project it reserved.
-  const destination = snapshot.drafts[0]?.destination;
+  const destination = pendingShare?.destination;
   rootNavigationRef.dispatch(
     selectWorkspaceDetail({
       name: "Thread",
@@ -356,12 +463,8 @@ async function releaseShareReservation(
   publish(await incomingShareInbox.releaseReservation(shareId, expectedDestination));
 }
 
-/** Moves shares into new-task drafts; see makeIncomingShareImports. */
-export const incomingShareImports = makeIncomingShareImports({
+const shareImportDeps = {
   registry: appAtomRegistry,
-  getShare: (shareId) => snapshot.drafts.find((draft) => draft.id === shareId) ?? null,
-  reserve: reserveShare,
-  release: releaseShareReservation,
   consume: consumeShare,
   readDraft: getComposerDraftSnapshot,
   undoMerge: undoComposerDraftMerge,
@@ -381,6 +484,37 @@ export const incomingShareImports = makeIncomingShareImports({
     const m = await getMessages();
     Dialog.alert(m(msg("Some shared content was skipped")), warnings.join("\n"));
   },
+} satisfies Partial<ShareImportDeps>;
+
+const threadShareImport = makeThreadShareImport({
+  ...shareImportDeps,
+  draftsLoaded: waitForComposerDraftsLoaded,
+  restore: async (share) => {
+    await incomingShareInbox.restore(share);
+  },
+});
+
+/** The share last added to a thread's composer, until it is moved or dismissed. */
+export const lastThreadShareAtom = threadShareImport.lastShareAtom;
+export const dismissThreadShare = threadShareImport.dismiss;
+
+/** Moves the last share out of the permanent thread's composer and into a new thread. */
+export async function moveThreadShareToNewThread(): Promise<void> {
+  try {
+    await threadShareImport.moveToNewThread();
+  } catch (cause) {
+    reportRefreshFailure(cause, await getMessages());
+    return;
+  }
+  await refreshIncomingShares();
+}
+
+/** Moves shares into new-task drafts; see makeIncomingShareImports. */
+export const incomingShareImports = makeIncomingShareImports({
+  ...shareImportDeps,
+  getShare: (shareId) => snapshot.drafts.find((draft) => draft.id === shareId) ?? null,
+  reserve: reserveShare,
+  release: releaseShareReservation,
   onImportFailure: async (target, error) => {
     const m = await getMessages();
     Dialog.alert(

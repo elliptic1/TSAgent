@@ -139,6 +139,18 @@ function keyOf(target: ShareImportTarget): string {
   ]);
 }
 
+export function skippedShareAttachmentsMessage(skippedAttachmentCount: number, m: M): string {
+  return m(
+    msg`${plural(
+      { count: skippedAttachmentCount },
+      {
+        one: part`${{ count: skippedAttachmentCount }} shared file was skipped because this draft reached the attachment limit.`,
+        other: part`${{ count: skippedAttachmentCount }} shared files were skipped because this draft reached the attachment limit.`,
+      },
+    )}`,
+  );
+}
+
 interface ImportedShare {
   readonly flowKey: string;
   readonly shareId: string;
@@ -255,17 +267,7 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       if (stopped()) return;
       const warnings = [...share.warnings, ...selected.warnings];
       if (skippedAttachmentCount > 0) {
-        warnings.push(
-          m(
-            msg`${plural(
-              { count: skippedAttachmentCount },
-              {
-                one: part`${{ count: skippedAttachmentCount }} shared file was skipped because this draft reached the attachment limit.`,
-                other: part`${{ count: skippedAttachmentCount }} shared files were skipped because this draft reached the attachment limit.`,
-              },
-            )}`,
-          ),
-        );
+        warnings.push(skippedShareAttachmentsMessage(skippedAttachmentCount, m));
       }
       if (warnings.length > 0) deps.onWarnings(warnings);
     } catch (error) {

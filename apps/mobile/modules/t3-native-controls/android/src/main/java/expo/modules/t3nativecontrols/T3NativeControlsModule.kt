@@ -81,6 +81,12 @@ class T3NativeControlsModule : Module() {
 
     AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
 
+    AsyncFunction("setShareTarget") { label: String, uri: String ->
+      ShareTarget.set(applicationContext(), label, uri)
+    }
+
+    AsyncFunction("clearShareTarget") { ShareTarget.clear(applicationContext()) }
+
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
 
     AsyncFunction("dpopKeyMatches", T3DpopKeys::matches)

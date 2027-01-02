@@ -7,6 +7,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { whenRootNavigationReady } from "../../lib/rootNavigation";
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
+import { setAndroidShareTarget } from "../../native/androidShareTarget";
 import { environmentCatalog } from "../../connection/catalog";
 import {
   loadRecentThreadShortcuts,
@@ -15,10 +16,12 @@ import {
 } from "../../persistence/imperative";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentThreadShells } from "../../state/threads";
+import { shareDestinationAtom } from "../sharing/share-destination";
 import {
   activeThreadRef,
   buildShortcutActions,
   shortcutHref,
+  threadShortcutHref,
   withRecentThreadShortcut,
 } from "./appShortcuts";
 
@@ -134,6 +137,39 @@ const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null =>
   ),
 );
 
+/** The permanent thread as the share sheet offers it: null without one, undefined until known. */
+const shareTargetAtom = Atom.make((get): RecentThreadShortcut | null | undefined => {
+  const destination = get(shareDestinationAtom);
+  if (destination.kind === "waiting") return undefined;
+  if (destination.kind === "new") return null;
+  const { environmentId, id: threadId, title } = destination.thread;
+  return { environmentId, threadId, title };
+}).pipe(
+  Atom.withEquality(
+    (
+      left: RecentThreadShortcut | null | undefined,
+      right: RecentThreadShortcut | null | undefined,
+    ) =>
+      left === right ||
+      (left != null &&
+        right != null &&
+        left.environmentId === right.environmentId &&
+        left.threadId === right.threadId &&
+        left.title === right.title),
+  ),
+);
+
+function publishShareTarget(target: RecentThreadShortcut | null | undefined): void {
+  if (target === undefined) return;
+  void setAndroidShareTarget(
+    target === null
+      ? null
+      : { label: target.title.trim(), path: threadShortcutHref(target).slice(1) },
+  ).catch((error: unknown) => {
+    console.warn("[app-shortcuts] failed to update the share sheet", error);
+  });
+}
+
 /** Wired to the root navigation container's state changes. */
 export function recordAppShortcutNavigationState(state: NavigationState): void {
   // Launcher shortcuts are Android-only; iOS never subscribes to thread shells.
@@ -188,7 +224,11 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   const recents = createRecentThreadShortcuts({
     load: loadRecentThreadShortcuts,
     save: saveRecentThreadShortcuts,
-    publish: async (list) => QuickActions.setItems(buildShortcutActions(list, await getMessages())),
+    publish: async (list) => {
+      await QuickActions.setItems(buildShortcutActions(list, await getMessages()));
+      // Setting the launcher's list drops every other shortcut, the share target among them.
+      publishShareTarget(appAtomRegistry.get(shareTargetAtom));
+    },
   });
   installedRecents = recents;
   const unsubscribe = appAtomRegistry.subscribe(
@@ -203,8 +243,12 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     },
     { immediate: true },
   );
+  const unsubscribeShareTarget = appAtomRegistry.subscribe(shareTargetAtom, publishShareTarget, {
+    immediate: true,
+  });
   return () => {
     disposed = true;
+    unsubscribeShareTarget();
     if (installedRecents === recents) installedRecents = null;
     subscription.remove();
     unsubscribe();
